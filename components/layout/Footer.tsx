@@ -44,7 +44,7 @@ export default function Footer() {
           {/* Links */}
           <div>
             <h2 className="font-semibold text-base mb-2" style={{ color: "var(--text-primary)" }}>功能</h2>
-            <ul>
+            <ul className="space-y-2">
               <li><a href="/simulator" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.basic}</a></li>
               <li><a href="/simulator?tab=goal" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.goal}</a></li>
               <li><a href="/simulator?tab=mc" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.mc}</a></li>
@@ -55,7 +55,7 @@ export default function Footer() {
           {/* 同一位開發者的其他免費工具：名單來自 lib/site.ts 的 family（family.json 的靜態副本），連結不帶追蹤參數 */}
           <div>
             <h2 className="font-semibold text-base mb-2" style={{ color: "var(--text-primary)" }}>{FAMILY_HUB.name}</h2>
-            <ul>
+            <ul className="space-y-2">
               {familyTools.map((tool) => (
                 <li key={tool.id}>
                   <a href={tool.url} target="_blank" rel="noopener noreferrer" className={footerLinkClass} style={footerLinkStyle}>
@@ -82,7 +82,7 @@ export default function Footer() {
           {/* Legal */}
           <div>
             <h2 className="font-semibold text-base mb-2" style={{ color: "var(--text-primary)" }}>法律資訊</h2>
-            <ul>
+            <ul className="space-y-2">
               <li><Link href="/privacy" className={footerLinkClass} style={footerLinkStyle}>隱私權政策</Link></li>
               <li><Link href="/terms" className={footerLinkClass} style={footerLinkStyle}>服務條款</Link></li>
             </ul>
@@ -91,7 +91,7 @@ export default function Footer() {
           {/* Developer */}
           <div className="md:col-span-1">
             <h2 className="font-semibold text-base mb-2" style={{ color: "var(--text-primary)" }}>開發者資訊</h2>
-            <ul>
+            <ul className="space-y-2">
               <li><a href={SITE.github.repoUrl} target="_blank" rel="noreferrer" className={footerLinkClass} style={footerLinkStyle}>GitHub 原始碼</a></li>
             </ul>
           </div>
@@ -102,15 +102,18 @@ export default function Footer() {
           <div className="p-4 rounded-xl" style={{ background: "rgba(139, 92, 246, 0.05)", border: "1px solid rgba(139, 92, 246, 0.2)" }}>
             <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
               <span className="font-semibold" style={{ color: "var(--accent-secondary)" }}>開發者聲明：</span>
-              本工具由開發者在業餘時間獨立製作，是網頁前端技術的實作練習。本站完全非營利：不收使用費、沒有付費牆，<strong style={{ color: "var(--text-primary)" }}>不放任何廣告、聯盟推薦或第三方商業連結，也不接受贊助</strong>，開發者不因任何使用行為獲得報酬。發現錯誤、對計算方式有改進建議，或想交流技術，歡迎在 GitHub Issue 留言。
+              {/* 易讀標準 §3：一句話不超過 40 字 */}
+              本工具由開發者在業餘時間獨立製作，是網頁前端技術的實作練習。本站完全非營利，不收使用費，也沒有付費牆。
+              <strong style={{ color: "var(--text-primary)" }}>不放任何廣告、聯盟推薦或第三方商業連結，也不接受贊助。</strong>
+              開發者不因任何使用行為獲得報酬。發現錯誤、有改進建議或想交流技術，歡迎在 GitHub Issue 留言。
             </p>
           </div>
 
           <div className="p-4 rounded-xl" style={{ background: "rgba(245, 158, 11, 0.08)", border: "1px solid rgba(245, 158, 11, 0.2)" }}>
             <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
               <span className="font-semibold" style={{ color: "var(--accent-warning)" }}>免責聲明：</span>
-              本工具只做數字計算與情境試算，所有結果都依你自己輸入的假設算出，不代表未來實際的投資績效。
-              本站不提供任何特定金融商品的買賣建議、投資分析或推薦，也不是《證券投資信託及顧問法》所規範的投資顧問服務。
+              本工具只做數字計算與情境試算。結果都依你自己輸入的假設算出，不代表未來實際的投資績效。
+              本站不提供任何特定金融商品的買賣建議、投資分析或推薦。本站也不是《證券投資信託及顧問法》所規範的投資顧問服務。
               投資有風險，請自行判斷，並承擔所有投資決定的結果。
             </p>
           </div>

@@ -31,7 +31,7 @@ export interface MCSummary {
   okCount: number;
   /** 主句：幾種情況中有幾種錢夠用 */
   headline: string;
-  /** 補一句：一般情況與運氣差時最後大約剩多少 */
+  /** 補一句：一般情況與運氣差時最後大約剩多少（帳面金額，句中註明還沒扣通膨） */
   detail: string;
 }
 
@@ -41,10 +41,28 @@ export function groupThousands(n: number): string {
   return sign + String(Math.abs(Math.trunc(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-/** 金額加上單位：formatTWD 在 1 萬以下只回數字，這裡補「元」 */
+/**
+ * 句子裡的「約 X」金額：已經寫了「約」，就不必給到小數點。
+ * - 1 億以上：沿用 formatTWD（2.50 億）
+ * - 10 萬以上：四捨五入到整數萬，加千分位（2,788 萬）
+ * - 1 萬～10 萬：留一位小數，去掉多餘的 .0（2.5 萬、3 萬），避免 2.5 萬被說成 3 萬
+ * - 1 萬以下：整數元，加千分位（5,000 元）
+ */
 export function formatMoney(amount: number): string {
-  const text = formatTWD(amount);
-  return Math.abs(amount) >= 1e4 ? text : `${text} 元`;
+  const sign = amount < 0 ? "-" : "";
+  const abs = Math.abs(amount);
+  if (abs >= 1e8) return formatTWD(amount);
+  if (abs >= 1e5) {
+    const wan = Math.round(abs / 1e4);
+    // 99,995,000 這類邊界四捨五入後是 10,000 萬，改用「億」
+    if (wan >= 1e4) return formatTWD(sign === "-" ? -1e8 : 1e8);
+    return `${sign}${groupThousands(wan)} 萬`;
+  }
+  if (abs >= 1e4) {
+    const wan = Math.round(abs / 1e3) / 10;
+    return `${sign}${Number.isInteger(wan) ? String(wan) : wan.toFixed(1)} 萬`;
+  }
+  return `${sign}${groupThousands(Math.round(abs))} 元`;
 }
 
 /** 「約有 X」／「錢已經用完」／「還欠約 X」：淨資產可能是 0 或負數（帳戶歸零但貸款還沒還完） */
@@ -53,6 +71,9 @@ function describeNetWorth(amount: number): string {
   if (amount < 0) return `還欠約 ${formatMoney(-amount)}`;
   return `約有 ${formatMoney(amount)}`;
 }
+
+/** 引擎回傳的是帳面金額（名目，沒有扣通膨）。白話詞彙對照表：名目＝帳面金額。 */
+const NOMINAL_NOTE = "（還沒扣通膨）";
 
 export function summarizeMonteCarlo(input: MCSummaryInput): MCSummary {
   const n = Math.max(1, Math.round(input.numSimulations));
@@ -80,9 +101,12 @@ export function summarizeMonteCarlo(input: MCSummaryInput): MCSummary {
       : `${total} 種情況中，有 ${ok} 種在這 ${years} 年裡錢都夠用。`;
   }
 
+  // 「還沒扣通膨」只說一次，跟在第一個真的有金額的數字後面（錢已經用完時不需要）
+  const medianHasAmount = Math.abs(input.medianEnding) >= 0.5;
+  const badLuckHasAmount = Math.abs(input.badLuckEnding) >= 0.5;
   const detail =
-    `運氣一般時，第 ${years} 年${describeNetWorth(input.medianEnding)}。` +
-    `運氣差時（最差一成），${describeNetWorth(input.badLuckEnding)}。`;
+    `運氣一般時，第 ${years} 年帳面上${describeNetWorth(input.medianEnding)}${medianHasAmount ? NOMINAL_NOTE : ""}。` +
+    `運氣差時（最差一成），${describeNetWorth(input.badLuckEnding)}${!medianHasAmount && badLuckHasAmount ? NOMINAL_NOTE : ""}。`;
 
   return { okCount, headline, detail };
 }

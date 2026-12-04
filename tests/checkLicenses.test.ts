@@ -1,8 +1,11 @@
 // scripts/check-licenses.mjs 的授權判斷測試。執行：npm test
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
-import { IMAGE_IMPORT, isAllowed, licenseOf } from "../scripts/check-licenses.mjs";
+import { IMAGE_IMPORT, findImageImports, isAllowed, licenseOf } from "../scripts/check-licenses.mjs";
 
 describe("license policy", () => {
   test("plain allowed licenses pass, case-insensitively", () => {
@@ -63,6 +66,12 @@ describe("license policy", () => {
       'const Image = await import("next/image")',
       'const sharp = require("sharp")',
       'import sharp from "sharp";',
+      // 帶副檔名的寫法：node_modules/next/image.js 與 next/legacy/image.js 都存在，照樣解析得到
+      'import Image from "next/image.js";',
+      "import Image from 'next/legacy/image.js'",
+      // 反引號的動態 import
+      "const Image = await import(`next/image`)",
+      "const sharp = require(`sharp`)",
     ];
     for (const line of hits) assert.equal(IMAGE_IMPORT.test(line), true, line);
     const misses = [
@@ -70,7 +79,39 @@ describe("license policy", () => {
       'import Link from "next/link";',
       'const label = "next/image is not used here";',
       'import sharpen from "sharpen";',
+      'import Imagery from "next/imagery";',
+      "const label = `next/image is not used here`;",
     ];
     for (const line of misses) assert.equal(IMAGE_IMPORT.test(line), false, line);
+  });
+
+  test("source scan skips build output, tests and scripts only at the repo root", () => {
+    const root = mkdtempSync(join(tmpdir(), "lifescope-license-scan-"));
+    const uses = 'import Image from "next/image";\n';
+    const files: Record<string, string> = {
+      // 根目錄的建置輸出、測試、工具腳本：不掃
+      "out/page.js": uses,
+      "build/page.js": uses,
+      "coverage/report.js": uses,
+      "tests/x.ts": uses,
+      "scripts/x.mjs": uses,
+      "node_modules/pkg/index.js": uses,
+      "app/page.test.tsx": uses,
+      // 網站程式裡剛好叫 out／build／coverage 的資料夾：要掃
+      "app/coverage/page.tsx": uses,
+      "components/build/Logo.tsx": uses,
+      "lib/out/helper.ts": uses,
+      // 沒有引用的檔案
+      "app/page.tsx": 'import Link from "next/link";\n',
+    };
+    try {
+      for (const [path, content] of Object.entries(files)) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), content);
+      }
+      assert.deepEqual(findImageImports(root), ["app/coverage/page.tsx", "components/build/Logo.tsx", "lib/out/helper.ts"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

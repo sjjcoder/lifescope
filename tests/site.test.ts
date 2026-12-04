@@ -50,4 +50,14 @@ describe("family list", () => {
     assert.ok(!SITE.description.includes("開源"));
     assert.ok(SITE.description.includes("原始碼公開"));
   });
+
+  test("site description uses the plain-language glossary, not jargon", () => {
+    // 搜尋結果與連結預覽是很多人第一眼看到的字，和首頁一樣不用術語
+    for (const jargon of ["平行宇宙", "壓力測試", "模擬器"]) {
+      assert.ok(!SITE.description.includes(jargon), jargon);
+    }
+    assert.ok(SITE.description.includes("1,000 種未來（蒙地卡羅）"));
+    // 中文句子用全形標點
+    assert.ok(!/[一-鿿][,;:]/.test(SITE.description), "half-width punctuation after a Chinese character");
+  });
 });

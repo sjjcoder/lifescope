@@ -196,23 +196,28 @@ export function licenseOf(manifest) {
 // ---------------------------------------------------------------------------
 // 掃描原始碼：確認網站程式沒有引用 next/image、next/legacy/image 或 sharp。
 // 測試（tests/、*.test.*）與工具腳本（scripts/）不會隨網站送出，所以不掃。
+// 建置輸出（out/、build/、coverage/）只在 repo 根目錄跳過，和 .gitignore 一致；
+// 例如 app/coverage/page.tsx、components/build/ 是網站程式，照樣要掃。
 
 const SOURCE_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"]);
-const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "out", "build", "coverage", ".vercel"]);
-const SKIP_ROOT_DIRS = new Set(["tests", "scripts"]);
+const SKIP_DIRS = new Set(["node_modules", ".next", ".git", ".vercel"]);
+const SKIP_ROOT_DIRS = new Set(["tests", "scripts", "out", "build", "coverage"]);
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
+// 引號也接受反引號（import(`next/image`)），路徑也接受帶 .js 的寫法（next/image.js 真的存在）。
 export const IMAGE_IMPORT =
-  /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)["'](?:next\/(?:legacy\/)?image|sharp)(?:\/[^"']*)?["']/;
+  /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)["'`](?:next\/(?:legacy\/)?image|sharp)(?:\.js)?(?:\/[^"'`]*)?["'`]/;
 
-let imageScanCache;
-
-function appDoesNotUseNextImage() {
-  if (imageScanCache !== undefined) return imageScanCache;
+/**
+ * 掃描 rootDir 底下的原始碼，回傳引用了 next/image 或 sharp 的檔案（相對路徑，用 / 分隔）。
+ * @param {string} rootDir repo 根目錄（測試時可傳暫存資料夾）
+ * @returns {string[]}
+ */
+export function findImageImports(rootDir) {
   const hits = [];
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name) || (dir === ROOT && SKIP_ROOT_DIRS.has(entry.name))) continue;
+        if (SKIP_DIRS.has(entry.name) || (dir === rootDir && SKIP_ROOT_DIRS.has(entry.name))) continue;
         walk(join(dir, entry.name));
         continue;
       }
@@ -220,10 +225,18 @@ function appDoesNotUseNextImage() {
       const dot = entry.name.lastIndexOf(".");
       if (dot < 0 || !SOURCE_EXTENSIONS.has(entry.name.slice(dot))) continue;
       const file = join(dir, entry.name);
-      if (IMAGE_IMPORT.test(readFileSync(file, "utf8"))) hits.push(toPosix(relative(ROOT, file)));
+      if (IMAGE_IMPORT.test(readFileSync(file, "utf8"))) hits.push(toPosix(relative(rootDir, file)));
     }
   };
-  walk(ROOT);
+  walk(rootDir);
+  return hits.sort();
+}
+
+let imageScanCache;
+
+function appDoesNotUseNextImage() {
+  if (imageScanCache !== undefined) return imageScanCache;
+  const hits = findImageImports(ROOT);
   imageScanCache =
     hits.length === 0
       ? null

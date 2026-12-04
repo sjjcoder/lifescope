@@ -23,7 +23,8 @@ describe("summarizeMonteCarlo", () => {
     const s = summarizeMonteCarlo(BASE);
     assert.equal(s.okCount, 820);
     assert.equal(s.headline, "1,000 種情況中，有 820 種在這 30 年裡錢都夠用。");
-    assert.equal(s.detail, "運氣一般時，第 30 年約有 2787.8 萬。運氣差時（最差一成），約有 320.0 萬。");
+    // 帳面金額（還沒扣通膨）要寫明；「約」字後面給整數萬、加千分位
+    assert.equal(s.detail, "運氣一般時，第 30 年帳面上約有 2,788 萬（還沒扣通膨）。運氣差時（最差一成），約有 320 萬。");
   });
 
   test("全部夠用、全部不夠用各有自己的說法", () => {
@@ -52,9 +53,18 @@ describe("summarizeMonteCarlo", () => {
     const zero = summarizeMonteCarlo({ ...BASE, badLuckEnding: 0 });
     assert.match(zero.detail, /運氣差時（最差一成），錢已經用完。$/);
     const negative = summarizeMonteCarlo({ ...BASE, badLuckEnding: -1_234_567 });
-    assert.match(negative.detail, /運氣差時（最差一成），還欠約 123\.5 萬。$/);
+    assert.match(negative.detail, /運氣差時（最差一成），還欠約 123 萬。$/);
     const small = summarizeMonteCarlo({ ...BASE, medianEnding: 5000 });
-    assert.match(small.detail, /^運氣一般時，第 30 年約有 5,000 元。/);
+    assert.match(small.detail, /^運氣一般時，第 30 年帳面上約有 5,000 元（還沒扣通膨）。/);
+  });
+
+  test("「還沒扣通膨」只寫一次，錢已經用完時跟著下一個金額", () => {
+    const both = summarizeMonteCarlo(BASE);
+    assert.equal(both.detail.split("還沒扣通膨").length - 1, 1);
+    const medianGone = summarizeMonteCarlo({ ...BASE, medianEnding: 0, badLuckEnding: -500_000 });
+    assert.equal(medianGone.detail, "運氣一般時，第 30 年帳面上錢已經用完。運氣差時（最差一成），還欠約 50 萬（還沒扣通膨）。");
+    const allGone = summarizeMonteCarlo({ ...BASE, medianEnding: 0, badLuckEnding: 0 });
+    assert.equal(allGone.detail, "運氣一般時，第 30 年帳面上錢已經用完。運氣差時（最差一成），錢已經用完。");
   });
 
   test("異常的成功率不會算出超過總數或負數", () => {
@@ -105,5 +115,17 @@ describe("formatting helpers", () => {
     assert.equal(formatMoney(5000), "5,000 元");
     assert.equal(formatMoney(25_000), "2.5 萬");
     assert.equal(formatMoney(250_000_000), "2.50 億");
+  });
+
+  test("formatMoney 給「約」用：10 萬以上取整數萬並加千分位，不留多餘的 .0", () => {
+    assert.equal(formatMoney(3_200_000), "320 萬");
+    assert.equal(formatMoney(27_878_033), "2,788 萬");
+    assert.equal(formatMoney(23_373_000), "2,337 萬");
+    assert.equal(formatMoney(30_000), "3 萬");
+    assert.equal(formatMoney(12_345), "1.2 萬");
+    assert.equal(formatMoney(99_960), "10 萬");
+    assert.equal(formatMoney(99_995_000), "1.00 億");
+    assert.equal(formatMoney(-1_234_567), "-123 萬");
+    assert.equal(formatMoney(-5000), "-5,000 元");
   });
 });
