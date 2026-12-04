@@ -125,7 +125,13 @@ class MCParams:
 # 基本工具
 # ---------------------------------------------------------------------------
 def annual_to_monthly_rate(annual_pct: float) -> float:
-    """年化報酬率 → 有效月利率。貸款不要用這個（貸款是名目利率 /12）。"""
+    """年化報酬率 → 有效月利率。貸款不要用這個（貸款是名目利率 /12）。
+
+    與 calculator.ts 相同：-100% 以下一律當成 -100%（最多賠光本金），回傳 -1。
+    不夾限時 Python 會算出複數（負數開 12 次方根），前端則是 NaN。
+    """
+    if annual_pct <= -100:
+        return -1.0
     return (1 + annual_pct / 100) ** (1 / 12) - 1
 
 
@@ -245,12 +251,13 @@ def calculate_projection(p: BasicParams) -> list[dict]:
 
 
 def calculate_fire_year(p: BasicParams, life_stages: list[dict]) -> Optional[int]:
-    """4% 法則：淨資產 × 4% ≥ 通膨與家庭規模調整後的年支出。100 年內達不到回傳 None。"""
+    """4% 法則：淨資產 × 4% ≥ 通膨與家庭規模調整後的年支出。
+
+    回傳 0 代表現在（第 0 年）就已達成；100 年內達不到回傳 None。與 calculateFIREAge 相同。
+    """
     yearly_expense = p.monthlyExpense * 12
     long = BasicParams(**{**p.__dict__, "investmentYears": 100})
     for point in calculate_projection(long):
-        if point["year"] == 0:
-            continue
         mult = family_multiplier(point["year"], life_stages)
         adjusted = yearly_expense * mult * (1 + p.inflationRate / 100) ** point["year"]
         if point["assets"] * 0.04 >= adjusted:
@@ -272,10 +279,20 @@ def _remaining_loan_balance(principal, annual_rate_pct, total_years, years_paid)
     return principal * (f1 - f2) / (f1 - 1)
 
 
+def effective_grace_years(loan_years, grace_years=0) -> int:
+    """與 calculator.ts 的 effectiveGraceYears 相同：取整數年，介於 0 到「貸款年限 − 1」。
+    至少留 1 年攤還，否則寬限期一結束貸款就到期，本金會從試算裡消失。"""
+    limit = loan_years - 1
+    if not (grace_years > 0) or not (limit > 0):
+        return 0
+    return math.floor(min(grace_years, limit))
+
+
 def calculate_housing_compare(h: HousingParams) -> list[dict]:
     down = h.housePrice * h.downPaymentPercent / 100
     loan = h.housePrice - down
-    years_after_grace = max(1, h.loanYears - h.graceYears)
+    grace = effective_grace_years(h.loanYears, h.graceYears)
+    years_after_grace = max(1, h.loanYears - grace)
     mortgage_after_grace = monthly_loan_payment(loan, h.loanRate, years_after_grace)
     interest_only = loan * (h.loanRate / 100 / 12)
     m_rate = annual_to_monthly_rate(h.investReturn)
@@ -297,7 +314,7 @@ def calculate_housing_compare(h: HousingParams) -> list[dict]:
     for year in range(1, h.yearsToCompare + 1):
         maintenance = house_value * h.maintenanceRate / 100
         for _ in range(12):
-            if year <= h.graceYears:
+            if year <= grace:
                 mortgage = interest_only
             elif year <= h.loanYears:
                 mortgage = mortgage_after_grace
@@ -313,10 +330,10 @@ def calculate_housing_compare(h: HousingParams) -> list[dict]:
         rent *= 1 + h.rentIncreaseRate / 100
         house_value *= 1 + h.houseAppreciationRate / 100
 
-        if year <= h.graceYears:
+        if year <= grace:
             remaining = loan
         elif year < h.loanYears:
-            remaining = _remaining_loan_balance(loan, h.loanRate, years_after_grace, year - h.graceYears)
+            remaining = _remaining_loan_balance(loan, h.loanRate, years_after_grace, year - grace)
         else:
             remaining = 0.0
         data.append({

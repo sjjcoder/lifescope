@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { HousingParams, calculateMonthlyMortgage } from "@/lib/calculator";
+import { HousingParams, calculateMonthlyMortgage, effectiveGraceYears } from "@/lib/calculator";
 import {
   SectionHeader,
   SliderInput,
@@ -24,7 +24,9 @@ export default function HousingTab({
   const { housePrice, downPaymentPercent, loanRate, loanYears, graceYears = 0 } = housingParams;
   const loanAmount = housePrice * (1 - downPaymentPercent / 100);
   const monthlyInterestOnly = Math.round(loanAmount * (loanRate / 100 / 12));
-  const remainingYears = Math.max(1, loanYears - graceYears);
+  // 試算實際用的寬限期（最多到貸款年限前一年），和右邊的結果用同一個數字
+  const grace = effectiveGraceYears(loanYears, graceYears);
+  const remainingYears = Math.max(1, loanYears - grace);
   const monthlyMortgageAfterGrace = Math.round(calculateMonthlyMortgage(loanAmount, loanRate, remainingYears));
 
   return (
@@ -122,20 +124,23 @@ export default function HousingTab({
         hint="寬限期內只付利息、不還本金。期滿後，用剩下的年數每月固定還本金加利息。"
       />
 
-      {graceYears > 0 ? (
+      {grace > 0 ? (
         <InfoBox colorHex="#8b5cf6" dashed>
           <div className="text-sm space-y-1.5" style={{ color: "var(--text-secondary)" }}>
             <p className="font-semibold text-violet-300">
               💡 有寬限期時，每月要付
             </p>
             <p className="flex flex-wrap justify-between items-center gap-x-2">
-              <span>第 1～{graceYears} 年，只付利息：</span>
+              <span>第 1～{grace} 年，只付利息：</span>
               <span className="font-bold text-base text-slate-100">{formatNumber(monthlyInterestOnly)} 元</span>
             </p>
             <p className="flex flex-wrap justify-between items-center gap-x-2">
-              <span>第 {graceYears + 1} 年起，本金加利息：</span>
+              <span>第 {grace + 1} 年起，本金加利息：</span>
               <span className="font-bold text-base text-slate-100">{formatNumber(monthlyMortgageAfterGrace)} 元</span>
             </p>
+            {graceYears >= loanYears && (
+              <p>寬限期最長只能到貸款年限的前一年，這裡用 {grace} 年計算。</p>
+            )}
           </div>
         </InfoBox>
       ) : (

@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 
 import charts  # noqa: E402
 from engine import (BasicParams, CRISIS_SCENARIOS, HousingParams, MCParams, build_mc_payload,  # noqa: E402
-                    calculate_fire_year, calculate_housing_compare, calculate_projection, format_twd,
+                    calculate_fire_year, calculate_housing_compare, calculate_projection, effective_grace_years, format_twd,
                     housing_crossover_year, monthly_loan_payment, project_goal_fv, required_monthly_investment,
                     required_return, required_years, run_mc)
 
@@ -58,7 +58,9 @@ def compute(order: dict) -> dict:
         f"報酬 {format_twd(last['returns'])}。以 {p.inflationRate:g}% 通膨折算，這筆錢相當於今天的 {format_twd(last['realAssets'])}，"
         f"購買力只剩名目的 {real_ratio:.0%}。看規劃時請用「今日購買力」那條線，名目數字會讓人高估。"
     )
-    if fire is not None:
+    if fire == 0:
+        proj_comment += " 依 4% 法則，現在淨資產的 4% 就已經能支付今年的家庭開支。"
+    elif fire is not None:
         proj_comment += f" 依 4% 法則，第 {fire} 年起淨資產的 4% 就能支付當年的家庭開支。"
     else:
         proj_comment += " 依 4% 法則，這組參數在 100 年內無法讓 4% 的淨資產覆蓋家庭開支；需要提高投入或降低支出。"
@@ -129,7 +131,7 @@ def compute(order: dict) -> dict:
         hrows = calculate_housing_compare(hp)
         cross = housing_crossover_year(hrows)
         loan = hp.housePrice * (1 - hp.downPaymentPercent / 100)
-        mortgage = monthly_loan_payment(loan, hp.loanRate, max(1, hp.loanYears - hp.graceYears))
+        mortgage = monthly_loan_payment(loan, hp.loanRate, max(1, hp.loanYears - effective_grace_years(hp.loanYears, hp.graceYears)))
         end = hrows[-1]
         diff = end["buyNetWorth"] - end["rentNetWorth"]
         winner = "買房" if diff > 0 else "租屋"
@@ -159,7 +161,7 @@ def compute(order: dict) -> dict:
         "generated_at": dt.date.today().strftime("%Y 年 %m 月 %d 日"),
         "overview": {
             "final_assets": last["assets"], "final_real": last["realAssets"],
-            "fire_text": f"第 {fire} 年" if fire is not None else "100 年內未達",
+            "fire_text": "現在" if fire == 0 else (f"第 {fire} 年" if fire is not None else "100 年內未達"),
             "mc_base_success": base["successRate"],
             "leverage_text": lev_text, "stages_text": stages_text,
         },

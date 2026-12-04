@@ -34,15 +34,53 @@ function isScenario(value: unknown): value is Scenario {
   );
 }
 
+// 給 React useSyncExternalStore 用：同一份 localStorage 內容一定回傳同一個陣列（否則會無限重繪），
+// 所以依原始字串快取解析結果。回傳的陣列請當成唯讀，要改就複製一份。
+const EMPTY: Scenario[] = [];
+let cache: { raw: string | null; list: Scenario[] } | null = null;
+const listeners = new Set<() => void>();
+
 export function getScenarios(): Scenario[] {
-  if (typeof window === 'undefined') return [];
+  if (typeof window === 'undefined') return EMPTY;
+  let raw: string | null;
   try {
-    const data = localStorage.getItem(STORAGE_KEY);
-    const parsed: unknown = data ? JSON.parse(data) : [];
-    return Array.isArray(parsed) ? parsed.filter(isScenario) : [];
+    raw = localStorage.getItem(STORAGE_KEY);
   } catch {
-    return [];
+    return EMPTY; // 瀏覽器封鎖儲存空間（隱私模式、iframe 等）
   }
+  if (cache && cache.raw === raw) return cache.list;
+  let list = EMPTY;
+  try {
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) list = parsed.filter(isScenario);
+  } catch {
+    list = EMPTY;
+  }
+  cache = { raw, list };
+  return list;
+}
+
+/** 伺服器端與 hydration 時的快照：一律是空清單，避免和瀏覽器裡的內容對不上。 */
+export function getServerScenarios(): Scenario[] {
+  return EMPTY;
+}
+
+/** 本分頁儲存／刪除，或其他分頁改了劇本時通知 React 重新讀取。 */
+export function subscribeScenarios(onChange: () => void): () => void {
+  listeners.add(onChange);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === STORAGE_KEY) onChange();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    listeners.delete(onChange);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+function writeScenarios(list: Scenario[]): void {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  listeners.forEach((listener) => listener());
 }
 
 export function saveScenario(scenario: Omit<Scenario, 'id' | 'createdAt' | 'updatedAt'>): Scenario | null {
@@ -56,7 +94,7 @@ export function saveScenario(scenario: Omit<Scenario, 'id' | 'createdAt' | 'upda
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify([...existing, newScenario]));
+  writeScenarios([...existing, newScenario]);
   return newScenario;
 }
 
@@ -64,20 +102,20 @@ export function updateScenario(id: string, updates: Partial<Omit<Scenario, 'id' 
   const scenarios = getScenarios();
   const index = scenarios.findIndex(s => s.id === id);
   if (index === -1) return null;
-  scenarios[index] = {
+  const updated: Scenario = {
     ...scenarios[index],
     ...updates,
     updatedAt: new Date().toISOString(),
   };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(scenarios));
-  return scenarios[index];
+  writeScenarios(scenarios.map((s, i) => (i === index ? updated : s)));
+  return updated;
 }
 
 export function deleteScenario(id: string): boolean {
   const scenarios = getScenarios();
   const filtered = scenarios.filter(s => s.id !== id);
   if (filtered.length === scenarios.length) return false;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
+  writeScenarios(filtered);
   return true;
 }
 

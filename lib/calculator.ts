@@ -86,8 +86,13 @@ function getFamilyMultiplier(year: number, lifeStages?: LifeStage[]): number {
  * 「年化報酬率」轉每月複利利率（有效利率）：(1+r)^(1/12)-1。
  * 這樣每月複利 12 次後剛好等於使用者輸入的年化數字，也與蒙地卡羅引擎的年頻率一致。
  * ⚠️ 貸款/房貸不要用這個：台灣銀行牌告的是名目年利率，月利率就是 年利率/12。
+ *
+ * 規則：年化 -100% 以下一律當成 -100%（投資最多賠光本金），回傳 -1。
+ * 1 + r 是負數時開 12 次方根沒有意義，不夾限會得到 NaN，整條資產曲線跟著變 NaN。
+ * 蒙地卡羅的年報酬最低就是 -100%（崩盤幅度上限 100%），所以這條規則不會改變它的結果。
  */
 export function annualToMonthlyRate(annualPct: number): number {
+  if (annualPct <= -100) return -1;
   return Math.pow(1 + annualPct / 100, 1 / 12) - 1;
 }
 
@@ -284,6 +289,18 @@ function remainingLoanBalance(principal: number, annualRate: number, totalYears:
 }
 
 /**
+ * 試算實際採用的房貸寬限期（整數年）：介於 0 到「貸款年限 − 1」之間。
+ * 寬限期只付利息、不還本金，至少要留 1 年攤還；不然寬限期一結束貸款就到期，
+ * 整筆本金會從試算裡憑空消失（買房淨資產多出一整筆房貸）。
+ * HousingTab 與試算結果的「每月房貸」也用這個數字，畫面和計算才會一致。
+ */
+export function effectiveGraceYears(loanYears: number, graceYears = 0): number {
+  const limit = loanYears - 1;
+  if (!(graceYears > 0) || !(limit > 0)) return 0; // 也擋掉 NaN
+  return Math.floor(Math.min(graceYears, limit));
+}
+
+/**
  * 租屋 vs 買房 淨資產比較
  */
 export function calculateHousingCompare(params: HousingParams): HousingCompareData[] {
@@ -299,12 +316,12 @@ export function calculateHousingCompare(params: HousingParams): HousingCompareDa
     maintenanceRate,
     houseAppreciationRate,
     yearsToCompare,
-    graceYears = 0,
   } = params;
+  const graceYears = effectiveGraceYears(loanYears, params.graceYears);
 
   const downPayment = housePrice * (downPaymentPercent / 100);
   const loanAmount = housePrice - downPayment;
-  
+
   // 計算寬限期後的賸餘還款年限與每月還款額 (賸餘年限等額本息攤還)
   const remainingYearsAfterGrace = Math.max(1, loanYears - graceYears);
   const monthlyMortgageAfterGrace = calculateMonthlyMortgage(loanAmount, loanRate, remainingYearsAfterGrace);
@@ -394,6 +411,7 @@ export function calculateHousingCompare(params: HousingParams): HousingCompareDa
 /**
  * 計算達成財務自由所需年數
  * 財務自由 = 資產 × 4% 被動收入 >= 年支出
+ * 回傳 0 代表「現在就已經達成」（第 0 年、也就是今天的淨資產就夠）；100 年內都達不到回傳 null。
  */
 export function calculateFIREAge(params: BasicParams, lifeStages: LifeStage[] = []): number | null {
   const { monthlyExpense, inflationRate } = params;
@@ -402,7 +420,7 @@ export function calculateFIREAge(params: BasicParams, lifeStages: LifeStage[] = 
   // 直接重用主投影（含槓桿、摩擦、保費、人生事件），確保「幾年後財務自由」與旁邊的資產曲線是同一套模型
   const path = calculateProjection({ ...params, investmentYears: 100 });
   for (const point of path) {
-    if (point.year === 0) continue;
+    // 從第 0 年（今天）開始檢查：已經達成的人要看到「現在就可以」，而不是「1 年後」
     // 4% 法則：年被動收入 = 淨資產 × 4%，考慮通膨 × 家庭規模乘數
     const familyMult = getFamilyMultiplier(point.year, lifeStages);
     const adjustedExpense = yearlyExpense * familyMult * Math.pow(1 + inflationRate / 100, point.year);

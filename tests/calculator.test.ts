@@ -3,7 +3,8 @@
 // 複利慣例（見 lib/calculator.ts 的 annualToMonthlyRate）：
 // - 投資報酬：有效月利率 (1+r)^(1/12)-1，每月複利 12 次剛好等於輸入的年化數字。
 // - 貸款／房貸：名目年利率 / 12（台灣銀行牌告的是名目年利率）。
-// 標成 todo 的測試是已知、還沒修的邊界問題（稽核清單 3.1）：會執行、會列出來，但不會讓 npm test 失敗。
+// 稽核清單 3.1 的三個邊界問題（#3 寬限期、#11① 報酬低於 -100%、#11③ 已經財務自由）已修好，
+// 原本標成 todo 的測試都改成正式檢查。
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -17,6 +18,7 @@ import {
   calculateRequiredMonthlyInvestment,
   calculateRequiredReturn,
   calculateRequiredYears,
+  effectiveGraceYears,
   projectGoalFutureValue,
   type BasicParams,
   type HousingParams,
@@ -54,8 +56,23 @@ describe("annualToMonthlyRate（投資報酬用的有效月利率）", () => {
     assert.equal(annualToMonthlyRate(-100), -1);
   });
 
-  test("年化 -100% 以下應回傳 -1，而不是 NaN", { todo: "稽核 3.1 #11①：目前 annualToMonthlyRate(-150) 是 NaN" }, () => {
+  test("年化 -100% 以下一律當成 -100%（最多賠光本金）：回傳 -1，而不是 NaN", () => {
     assert.equal(annualToMonthlyRate(-150), -1);
+    assert.equal(annualToMonthlyRate(-1000), -1);
+    assert.equal(annualToMonthlyRate(Number.NEGATIVE_INFINITY), -1);
+  });
+
+  test("用到它的試算不會因為極端負報酬變成 NaN", () => {
+    // 目標回推：報酬 -150% 時本金第一個月就歸零，之後只剩最後一期投入
+    assert.equal(projectGoalFutureValue(1_000_000, 10_000, -150, 12), 10_000);
+    const housing = calculateHousingCompare({
+      initialCapital: 5_000_000, housePrice: 10_000_000, downPaymentPercent: 20, loanRate: 2, loanYears: 20,
+      monthlyRent: 20_000, rentIncreaseRate: 0, investReturn: -150, maintenanceRate: 1, houseAppreciationRate: 0,
+      yearsToCompare: 5,
+    });
+    for (const row of housing) {
+      assert.ok(Number.isFinite(row.rentNetWorth) && Number.isFinite(row.buyNetWorth), `第 ${row.year} 年`);
+    }
   });
 });
 
@@ -154,9 +171,38 @@ describe("calculateHousingCompare（租屋或買房）", () => {
     assertPrincipalAccounting(data);
   });
 
-  test("寬限期 ≥ 貸款年限時，本金不會憑空消失", { todo: "稽核 3.1 #3：目前第 11 年起買房淨資產多出整筆 800 萬房貸" }, () => {
-    const data = calculateHousingCompare({ ...ZERO_RATES, loanYears: 10, graceYears: 10 });
-    assertPrincipalAccounting(data);
+  test("effectiveGraceYears：寬限期取整數年，最多到貸款年限前一年", () => {
+    assert.equal(effectiveGraceYears(30, 0), 0);
+    assert.equal(effectiveGraceYears(30, 5), 5);
+    assert.equal(effectiveGraceYears(10, 10), 9);
+    assert.equal(effectiveGraceYears(10, 25), 9);
+    assert.equal(effectiveGraceYears(30, 2.7), 2);
+    assert.equal(effectiveGraceYears(30, -3), 0);
+    assert.equal(effectiveGraceYears(1, 5), 0);
+    assert.equal(effectiveGraceYears(30, Number.NaN), 0);
+    assert.equal(effectiveGraceYears(30), 0);
+  });
+
+  test("寬限期 ≥ 貸款年限時，本金不會憑空消失：最後 1 年把本金還完", () => {
+    for (const graceYears of [10, 15]) {
+      const data = calculateHousingCompare({ ...ZERO_RATES, loanYears: 10, graceYears });
+      assertPrincipalAccounting(data);
+      // 照「寬限 9 年」算：前 9 年利率 0，什麼都沒付；第 10 年一年還完 800 萬
+      assert.equal(data[9].buyCumCost, 2_000_000, `寬限 ${graceYears} 年`);
+      assert.equal(data[10].buyCumCost, 10_000_000, `寬限 ${graceYears} 年`);
+      assert.equal(data[11].buyCumCost, 10_000_000, `寬限 ${graceYears} 年`);
+      assert.deepEqual(data, calculateHousingCompare({ ...ZERO_RATES, loanYears: 10, graceYears: 9 }));
+    }
+  });
+
+  test("寬限期 ≥ 貸款年限、有利率：第 10 年照樣把 800 萬本金加利息還完", () => {
+    const params = { ...ZERO_RATES, loanRate: 2.4, loanYears: 10 };
+    const data = calculateHousingCompare({ ...params, graceYears: 12 });
+    assert.deepEqual(data, calculateHousingCompare({ ...params, graceYears: 9 }));
+    // 第 10 年用 1 年攤還：12 期本息合計比本金 800 萬多一點點利息
+    const paidInYear10 = data[10].buyCumCost - data[9].buyCumCost;
+    assertClose(paidInYear10, 12 * calculateMonthlyMortgage(8_000_000, 2.4, 1), 1);
+    assert.ok(paidInYear10 > 8_000_000);
   });
 });
 
@@ -184,12 +230,20 @@ describe("calculateFIREAge（提早退休：淨資產 × 4% ≥ 當年支出）"
     assert.equal(calculateFIREAge({ ...SIMPLE, monthlyInvestment: 1_000, monthlyExpense: 50_000, inflationRate: 2 }), null);
   });
 
-  test("已經達成：從第 1 年開始檢查，回傳 1", () => {
-    assert.equal(calculateFIREAge({ ...SIMPLE, currentAssets: 100_000_000, monthlyExpense: 10_000 }), 1);
+  test("今天的淨資產就已經夠：回傳 0（現在就可以）", () => {
+    assert.equal(calculateFIREAge({ ...SIMPLE, currentAssets: 100_000_000, monthlyExpense: 10_000 }), 0);
+    // 剛好等於門檻也算達成：年支出 48 萬 ÷ 4% = 1,200 萬
+    assert.equal(calculateFIREAge({ ...SIMPLE, currentAssets: 12_000_000 }), 0);
   });
 
-  test("已經達成時應回傳 0（現在就可以）", { todo: "稽核 3.1 #11③：目前跳過第 0 年，回傳 1" }, () => {
-    assert.equal(calculateFIREAge({ ...SIMPLE, currentAssets: 100_000_000, monthlyExpense: 10_000 }), 0);
+  test("今天差一點、第 1 年才夠：回傳 1", () => {
+    assert.equal(calculateFIREAge({ ...SIMPLE, currentAssets: 11_999_999 }), 1);
+  });
+
+  test("第 0 年也套用家庭人數：今天一個人夠、兩個人不夠", () => {
+    const params: BasicParams = { ...SIMPLE, currentAssets: 12_000_000, monthlyInvestment: 0 };
+    assert.equal(calculateFIREAge(params, [{ endYear: 100, familySize: 1 }]), 0);
+    assert.equal(calculateFIREAge(params, [{ endYear: 100, familySize: 2 }]), null);
   });
 
   test("和複利試算的資產曲線一致：回傳的那一年剛好第一次達標", () => {
