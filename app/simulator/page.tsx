@@ -6,6 +6,7 @@ import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import ProjectionChart from "@/components/charts/ProjectionChart";
 import FanChart from "@/components/charts/FanChart";
+import NextStepCard from "@/components/simulator/NextStepCard";
 import CompareChart from "@/components/charts/CompareChart";
 import {
   BasicParams,
@@ -857,6 +858,8 @@ function SimulatorContent() {
                           <li>• 「進階：手續費與保險」裡的費用會從年化報酬率扣掉，保費每月扣款。這裡<b style={{ color: "var(--text-primary)" }}>沒有</b>算進「人生大事」。</li>
                         </ul>
                       </div>
+                      {/* 結果後的「下一步」：同一位開發者的其他免費工具（只列有網址的），不給買賣建議 */}
+                      <NextStepCard />
                     </div>
                   )}
                 </>

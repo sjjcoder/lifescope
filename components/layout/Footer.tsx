@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SITE } from "@/lib/site";
+import { SITE, FAMILY_HUB, otherFamilyTools } from "@/lib/site";
 import { TAB_LABELS } from "@/lib/labels";
 
 // 頁尾連結：字 ≥ 16px、整列 ≥ 44px 高，手指點得到；顏色用 --text-secondary（深色頁尾上 6:1 以上）
@@ -7,10 +7,13 @@ const footerLinkClass = "text-sm inline-flex items-center min-h-11 transition-co
 const footerLinkStyle = { color: "var(--text-secondary)" } as const;
 
 export default function Footer() {
+  // 同一位開發者的其他免費工具（不含 LifeScope 自己、不含還沒有網址的）
+  const familyTools = otherFamilyTools();
+
   return (
     <footer className="mt-auto border-t" style={{ background: "var(--bg-secondary)", borderColor: "var(--border-subtle)" }}>
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8">
           {/* Brand */}
           <div>
             <div className="flex items-center gap-2 mb-3">
@@ -46,9 +49,33 @@ export default function Footer() {
               <li><a href="/simulator?tab=goal" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.goal}</a></li>
               <li><a href="/simulator?tab=mc" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.mc}</a></li>
               <li><a href="/simulator?tab=housing" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.housing}</a></li>
-              {SITE.thescopeLineUrl && (
-                <li><a href={SITE.thescopeLineUrl} target="_blank" rel="noreferrer" className={footerLinkClass} style={footerLinkStyle}>Thescope 投資紀律 LINE ↗</a></li>
-              )}
+            </ul>
+          </div>
+
+          {/* 同一位開發者的其他免費工具：名單來自 lib/site.ts 的 family（family.json 的靜態副本），連結不帶追蹤參數 */}
+          <div>
+            <h2 className="font-semibold text-base mb-2" style={{ color: "var(--text-primary)" }}>{FAMILY_HUB.name}</h2>
+            <ul>
+              {familyTools.map((tool) => (
+                <li key={tool.id}>
+                  <a href={tool.url} target="_blank" rel="noopener noreferrer" className={footerLinkClass} style={footerLinkStyle}>
+                    {/* 字和箭頭包在同一個 span，換行時箭頭跟著字走，不會被 flex 推到最右邊 */}
+                    <span>
+                      {tool.name}
+                      {tool.kind !== "網站" && `（${tool.kind}）`}
+                      <span aria-hidden="true">&nbsp;↗</span>
+                    </span>
+                    <span className="sr-only">（另開新視窗）</span>
+                  </a>
+                </li>
+              ))}
+              <li>
+                <a href={SITE.hubUrl} target="_blank" rel="noopener noreferrer" className={footerLinkClass} style={footerLinkStyle}>
+                  看全部工具
+                  <span aria-hidden="true">&nbsp;↗</span>
+                  <span className="sr-only">（另開新視窗）</span>
+                </a>
+              </li>
             </ul>
           </div>
 

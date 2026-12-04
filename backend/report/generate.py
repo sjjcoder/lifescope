@@ -180,8 +180,8 @@ def compute(order: dict) -> dict:
 
 def main():
     ap = argparse.ArgumentParser(description="LifeScope 個人化報告產生器")
-    ap.add_argument("order", nargs="?", help="訂單參數 JSON")
-    ap.add_argument("-o", "--output", default=None, help="輸出 PDF 路徑（預設與訂單同名）")
+    ap.add_argument("order", nargs="?", help="參數 JSON 檔")
+    ap.add_argument("-o", "--output", default=None, help="輸出 PDF 路徑（預設與參數檔同名）")
     ap.add_argument("--sample", action="store_true", help="用 sample_order.json 產生範例報告")
     args = ap.parse_args()
 

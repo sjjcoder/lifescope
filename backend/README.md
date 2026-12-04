@@ -1,5 +1,7 @@
 # LifeScope Monte Carlo Engine (AWS Lambda)
 
+> ⚠️ **網站已不再使用（保留待下線）**：網站的蒙地卡羅已改在瀏覽器的 Web Worker 計算（`lib/montecarlo.ts`），前端不再呼叫這個 Lambda，也不再讀取 `NEXT_PUBLIC_MC_API_URL`。這份文件與 `monte_carlo/` 暫時保留：`scripts/mc_parity.py` 仍用它產生比對基準，`report/` 的離線報告工具也會 import 它。確認新版穩定後，可以把 AWS 上的 Lambda 與 API Gateway 下線。
+
 這份文件說明如何將蒙地卡羅壓測引擎部署到 AWS Lambda。我們刻意採取「Console 介面手動部署 + 內建 Layer」的策略，以避開 Windows 環境下編譯 `numpy` 的跨平台地雷組合。本後端專門負責高密集運算的 **蒙地卡羅壓力測試**，而基礎的複利試算（包含最近新增的「人生重大事件時間軸」模組）則全數在前端瀏覽器進行。
 
 ## 部署步驟
