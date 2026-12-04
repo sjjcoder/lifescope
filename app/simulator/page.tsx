@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback, useEffect, useRef, Suspense } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
@@ -16,6 +16,7 @@ import {
   calculateProjection,
   calculateHousingCompare,
   calculateFIREAge,
+  effectiveGraceYears,
   formatTWD,
   calculateMonthlyMortgage,
   calculateMonthlyLoanPayment,
@@ -27,6 +28,8 @@ import { MC_PATHS_SHOWN, summarizeMonteCarlo } from "@/lib/mcSummary";
 import { MC_RUN_BUTTON_LABEL, SHARED_SETTINGS_LABEL, TAB_ICONS, TAB_LABELS } from "@/lib/labels";
 import {
   getScenarios,
+  getServerScenarios,
+  subscribeScenarios,
   saveScenario,
   deleteScenario,
   canSaveMore,
@@ -102,9 +105,15 @@ function SimulatorContent() {
   const searchParams = useSearchParams();
   const tabFromParam = (v: string | null): TabId =>
     v === "housing" || v === "mc" || v === "goal" ? v : "basic";
-  const initialTab = tabFromParam(searchParams.get("tab"));
+  const [activeTab, setActiveTab] = useState<TabId>(() => tabFromParam(searchParams.get("tab")));
 
-  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
+  // 網址的 ?tab= 變了（例如從頁尾或導覽列連進來）就切到那個分頁。
+  // 在 render 時比對上一次的 searchParams，而不是用 useEffect 再 setState 一次（少一輪重繪，也符合 react-hooks 規則）。
+  const [tabSearchParams, setTabSearchParams] = useState(searchParams);
+  if (searchParams !== tabSearchParams) {
+    setTabSearchParams(searchParams);
+    setActiveTab(tabFromParam(searchParams.get("tab")));
+  }
 
   // 分頁列的方向鍵導覽（WAI-ARIA tabs pattern）
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -120,10 +129,9 @@ function SimulatorContent() {
     document.getElementById(`tab-${TAB_ORDER[next]}`)?.focus();
   };
 
-  useEffect(() => {
-    setActiveTab(tabFromParam(searchParams.get("tab")));
-  }, [searchParams]);
-  const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  // 存在這台裝置瀏覽器裡的劇本：伺服器端與第一次 hydration 用空清單，之後讀 localStorage；
+  // 儲存、刪除或其他分頁改動時自動更新。
+  const scenarios = useSyncExternalStore(subscribeScenarios, getScenarios, getServerScenarios);
   const [saveName, setSaveName] = useState("");
   const [saveMessage, setSaveMessage] = useState("");
 
@@ -177,10 +185,6 @@ function SimulatorContent() {
     yearsToCompare: 50,
     graceYears: 0,
   });
-
-  useEffect(() => {
-    setScenarios(getScenarios());
-  }, []);
 
   const [mcParams, setMcParams] = useState<MCParams>({
     phase: "accumulation",
@@ -347,14 +351,15 @@ function SimulatorContent() {
     return Math.round(calculateMonthlyMortgage(loanAmount, housingParams.loanRate, housingParams.loanYears));
   }, [housingParams.housePrice, housingParams.downPaymentPercent, housingParams.loanRate, housingParams.loanYears]);
 
-  // 有寬限期時，StatCard 顯示寬限期後的本息攤還（與左側試算卡一致）
+  // 有寬限期時，StatCard 顯示寬限期後的本息攤還（與左側試算卡一致；寬限期用試算實際採用的年數）
+  const housingGraceYears = effectiveGraceYears(housingParams.loanYears, housingParams.graceYears);
   const displayMortgage = useMemo(() => {
-    const graceYears = housingParams.graceYears ?? 0;
+    const graceYears = housingGraceYears;
     if (graceYears <= 0) return computedMortgage;
     const loanAmount = housingParams.housePrice * (1 - housingParams.downPaymentPercent / 100);
     const remainingYears = Math.max(1, housingParams.loanYears - graceYears);
     return Math.round(calculateMonthlyMortgage(loanAmount, housingParams.loanRate, remainingYears));
-  }, [computedMortgage, housingParams.graceYears, housingParams.housePrice, housingParams.downPaymentPercent, housingParams.loanRate, housingParams.loanYears]);
+  }, [computedMortgage, housingGraceYears, housingParams.housePrice, housingParams.downPaymentPercent, housingParams.loanRate, housingParams.loanYears]);
 
   const finalAssets = projectionData[projectionData.length - 1]?.assets || 0;
   const finalPortfolio = projectionData[projectionData.length - 1]?.portfolioValue || 0;
@@ -396,7 +401,6 @@ function SimulatorContent() {
       lifeStages,
     });
     if (result) {
-      setScenarios(getScenarios());
       setSaveName("");
       setSaveMessage("✅ 已儲存！");
       setTimeout(() => setSaveMessage(""), 2000);
@@ -437,7 +441,6 @@ function SimulatorContent() {
 
   const handleDelete = (id: string) => {
     deleteScenario(id);
-    setScenarios(getScenarios());
   };
 
   const handleEventClick = useCallback((year: number, index: number) => {
@@ -681,13 +684,31 @@ function SimulatorContent() {
                     <StatCard label="每月可領（4% 法則）" value={formatTWD(monthlyPassiveIncome)} sub="最後的帳面淨資產 × 4% ÷ 12" color="var(--accent-secondary)" />
                   </div>
 
-                  {fireYears !== null ? (
+                  {basicParams.monthlyExpense <= 0 ? (
+                    // 沒有支出時「淨資產 × 4% ≥ 支出」永遠成立，算出來的「現在就可以」沒有意義
+                    <div className="glass-card p-5 flex items-center gap-4">
+                      <div className="w-14 h-14 shrink-0 rounded-2xl flex items-center justify-center text-2xl" style={{ background: "var(--accent-primary-dim)" }} aria-hidden="true">✏️</div>
+                      <div>
+                        <p className="text-base" style={{ color: "var(--text-primary)" }}>月支出是 0 元，還不能估算何時可以財務自由。</p>
+                        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>請先填上「月支出」，大約每個月花多少錢就好。</p>
+                      </div>
+                    </div>
+                  ) : fireYears !== null ? (
                     <div className="glass-card p-5 flex items-center gap-4">
                       <div className="w-14 h-14 shrink-0 rounded-2xl flex items-center justify-center text-2xl animate-float" style={{ background: "var(--accent-primary-dim)" }} aria-hidden="true">🔥</div>
                       <div>
                         <p className="text-base" style={{ color: "var(--text-secondary)" }}>預計可以財務自由（提早退休）</p>
-                        <p className="text-3xl font-bold my-1"><span style={{ color: "var(--accent-primary)" }}>{fireYears}</span> 年後</p>
-                        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>到時每年領出資產的 4%，就夠付當年的生活費（4% 法則）。</p>
+                        {fireYears === 0 ? (
+                          <>
+                            <p className="text-3xl font-bold my-1" style={{ color: "var(--accent-primary)" }}>現在就可以</p>
+                            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>現在每年領出資產的 4%，就夠付今年的生活費（4% 法則）。</p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-3xl font-bold my-1"><span style={{ color: "var(--accent-primary)" }}>{fireYears}</span> 年後</p>
+                            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>到時每年領出資產的 4%，就夠付當年的生活費（4% 法則）。</p>
+                          </>
+                        )}
                       </div>
                     </div>
                   ) : (
@@ -728,7 +749,7 @@ function SimulatorContent() {
                     <StatCard label="租屋的淨資產" value={formatTWD(housingFinal?.rentNetWorth || 0)} sub={`${housingParams.yearsToCompare} 年後`} color={housingDiff > 0 ? "var(--accent-primary)" : "var(--text-secondary)"} />
                     <StatCard label="買房的淨資產" value={formatTWD(housingFinal?.buyNetWorth || 0)} sub={`${housingParams.yearsToCompare} 年後`} color={housingDiff <= 0 ? "var(--accent-primary)" : "var(--text-secondary)"} />
                     <StatCard label="兩者相差" value={`${housingDiff > 0 ? "租屋多" : "買房多"} ${formatTWD(Math.abs(housingDiff))}`} color={housingDiff > 0 ? "var(--accent-success)" : "var(--accent-secondary)"} />
-                    <StatCard label={(housingParams.graceYears ?? 0) > 0 ? "每月房貸（寬限期後）" : "每月房貸"} value={formatTWD(displayMortgage)} sub={`每月房租 ${formatTWD(housingParams.monthlyRent)}`} />
+                    <StatCard label={housingGraceYears > 0 ? "每月房貸（寬限期後）" : "每月房貸"} value={formatTWD(displayMortgage)} sub={`每月房租 ${formatTWD(housingParams.monthlyRent)}`} />
                   </div>
                   <div className="glass-card p-5">
                     <h3 className="font-semibold text-base mb-4" style={{ color: "var(--text-primary)" }}>租屋和買房，淨資產怎麼變</h3>
