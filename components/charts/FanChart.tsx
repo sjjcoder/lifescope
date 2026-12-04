@@ -39,10 +39,10 @@ export default function FanChart({ data }: { data: PercentileData[] }) {
   if (!data || data.length === 0) return null;
 
   const last = data[data.length - 1];
-  const summary = `蒙地卡羅扇形圖：第 ${last.year} 年淨資產中位數 ${formatTWD(last.p50)}，最差 10% 為 ${formatTWD(last.p10)}，最佳 10% 為 ${formatTWD(last.p90)}`;
+  const summary = `1,000 種未來的資產走勢圖：第 ${last.year} 年，一般情況 ${formatTWD(last.p50)}，運氣差（最差一成）${formatTWD(last.p10)}，運氣好（最好一成）${formatTWD(last.p90)}`;
 
   return (
-    <div className="h-[350px] w-full" role="img" aria-label={summary}>
+    <div className="h-[400px] w-full" role="img" aria-label={summary}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart
           data={formattedData}
@@ -83,13 +83,13 @@ export default function FanChart({ data }: { data: PercentileData[] }) {
             }}
           />
           
-          <ReferenceLine y={0} stroke="#ef4444" strokeWidth={2} strokeDasharray="5 5" label={{ position: 'insideTopLeft', value: '破產警戒線', fill: '#ef4444', fontSize: 12 }} />
+          <ReferenceLine y={0} stroke="#ef4444" strokeWidth={2} strokeDasharray="5 5" label={{ position: 'insideTopLeft', value: '0 元：錢用完', fill: '#f87171', fontSize: 14 }} />
 
           {/* Outer Fan P10-P90：用次要色與內圈區分，避免兩層同色只差透明度難以辨認 */}
           <Area
             type="monotone"
             dataKey="range90_10"
-            name="極端狀況區 (P10-P90)"
+            name="運氣差～運氣好（中間八成）"
             stroke="var(--accent-secondary)"
             strokeOpacity={0.5}
             strokeWidth={1}
@@ -102,7 +102,7 @@ export default function FanChart({ data }: { data: PercentileData[] }) {
           <Area
             type="monotone"
             dataKey="range75_25"
-            name="大概率落點區 (P25-P75)"
+            name="比較常見的範圍（中間一半）"
             stroke="var(--accent-primary)"
             strokeOpacity={0.5}
             strokeWidth={1}
@@ -114,13 +114,13 @@ export default function FanChart({ data }: { data: PercentileData[] }) {
           <Line
             type="monotone"
             dataKey="median"
-            name="資產中位數 (P50)"
+            name="一般情況（中位數）"
             stroke="var(--accent-primary)"
             strokeWidth={3}
             dot={false}
             activeDot={{ r: 6 }}
           />
-          <Legend verticalAlign="bottom" height={36} wrapperStyle={{ fontSize: 12 }} />
+          <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 15, lineHeight: 1.6, paddingTop: 8 }} />
         </ComposedChart>
       </ResponsiveContainer>
     </div>

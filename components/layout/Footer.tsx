@@ -1,5 +1,10 @@
 import Link from "next/link";
 import { SITE } from "@/lib/site";
+import { TAB_LABELS } from "@/lib/labels";
+
+// 頁尾連結：字 ≥ 16px、整列 ≥ 44px 高，手指點得到；顏色用 --text-secondary（深色頁尾上 6:1 以上）
+const footerLinkClass = "text-sm inline-flex items-center min-h-11 transition-colors hover:text-[var(--accent-primary)]";
+const footerLinkStyle = { color: "var(--text-secondary)" } as const;
 
 export default function Footer() {
   return (
@@ -16,17 +21,17 @@ export default function Footer() {
                 Life<span style={{ color: "var(--accent-primary)" }}>Scope</span>
               </span>
             </div>
-            <p className="text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+            <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
               用機率思維，規劃你的財務人生。
             </p>
-            <p className="text-sm mt-2" style={{ color: "var(--text-muted)" }}>
+            <p className="text-sm mt-2" style={{ color: "var(--text-secondary)" }}>
               by{" "}
               <a
                 href={SITE.github.profileUrl}
                 target="_blank"
                 rel="noreferrer author"
-                className="transition-colors hover:text-[var(--accent-primary)]"
-                style={{ color: "var(--text-secondary)" }}
+                className={footerLinkClass}
+                style={{ color: "var(--text-primary)" }}
               >
                 {SITE.author.name}
               </a>
@@ -35,54 +40,54 @@ export default function Footer() {
 
           {/* Links */}
           <div>
-            <h4 className="font-semibold text-sm mb-3" style={{ color: "var(--text-secondary)" }}>功能</h4>
-            <ul className="space-y-2">
-              <li><a href="/simulator" className="text-sm transition-colors hover:text-[var(--accent-primary)]" style={{ color: "var(--text-muted)" }}>複利試算器</a></li>
-              <li><a href="/simulator?tab=goal" className="text-sm transition-colors hover:text-[var(--accent-primary)]" style={{ color: "var(--text-muted)" }}>目標回推</a></li>
-              <li><a href="/simulator?tab=mc" className="text-sm transition-colors hover:text-[var(--accent-primary)]" style={{ color: "var(--text-muted)" }}>蒙地卡羅模擬</a></li>
-              <li><a href="/simulator?tab=housing" className="text-sm transition-colors hover:text-[var(--accent-primary)]" style={{ color: "var(--text-muted)" }}>租屋 vs 買房</a></li>
+            <h2 className="font-semibold text-base mb-2" style={{ color: "var(--text-primary)" }}>功能</h2>
+            <ul>
+              <li><a href="/simulator" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.basic}</a></li>
+              <li><a href="/simulator?tab=goal" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.goal}</a></li>
+              <li><a href="/simulator?tab=mc" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.mc}</a></li>
+              <li><a href="/simulator?tab=housing" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.housing}</a></li>
               {SITE.thescopeLineUrl && (
-                <li><a href={SITE.thescopeLineUrl} target="_blank" rel="noreferrer" className="text-sm transition-colors hover:text-[var(--accent-primary)]" style={{ color: "var(--text-muted)" }}>Thescope 投資紀律 LINE ↗</a></li>
+                <li><a href={SITE.thescopeLineUrl} target="_blank" rel="noreferrer" className={footerLinkClass} style={footerLinkStyle}>Thescope 投資紀律 LINE ↗</a></li>
               )}
             </ul>
           </div>
 
           {/* Legal */}
           <div>
-            <h4 className="font-semibold text-sm mb-3" style={{ color: "var(--text-secondary)" }}>法律資訊</h4>
-            <ul className="space-y-2">
-              <li><Link href="/privacy" className="text-sm transition-colors hover:text-[var(--accent-primary)]" style={{ color: "var(--text-muted)" }}>隱私權政策</Link></li>
-              <li><Link href="/terms" className="text-sm transition-colors hover:text-[var(--accent-primary)]" style={{ color: "var(--text-muted)" }}>服務條款</Link></li>
+            <h2 className="font-semibold text-base mb-2" style={{ color: "var(--text-primary)" }}>法律資訊</h2>
+            <ul>
+              <li><Link href="/privacy" className={footerLinkClass} style={footerLinkStyle}>隱私權政策</Link></li>
+              <li><Link href="/terms" className={footerLinkClass} style={footerLinkStyle}>服務條款</Link></li>
             </ul>
           </div>
 
           {/* Developer */}
           <div className="md:col-span-1">
-            <h4 className="font-semibold text-sm mb-3" style={{ color: "var(--text-secondary)" }}>開發者資訊</h4>
-            <ul className="space-y-2">
-              <li><a href={SITE.github.repoUrl} target="_blank" rel="noreferrer" className="text-sm transition-colors hover:text-[var(--accent-primary)] flex items-center gap-2" style={{ color: "var(--text-muted)" }}>GitHub Repo</a></li>
+            <h2 className="font-semibold text-base mb-2" style={{ color: "var(--text-primary)" }}>開發者資訊</h2>
+            <ul>
+              <li><a href={SITE.github.repoUrl} target="_blank" rel="noreferrer" className={footerLinkClass} style={footerLinkStyle}>GitHub 原始碼</a></li>
             </ul>
           </div>
         </div>
 
-        {/* Developer Claim & Disclaimer */}
+        {/* Developer Claim & Disclaimer：聲明是要讓人讀的，字 ≥ 16px、用 --text-secondary */}
         <div className="mt-8 pt-6 border-t space-y-4" style={{ borderColor: "var(--border-subtle)" }}>
           <div className="p-4 rounded-xl" style={{ background: "rgba(139, 92, 246, 0.05)", border: "1px solid rgba(139, 92, 246, 0.2)" }}>
-            <p className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+            <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
               <span className="font-semibold" style={{ color: "var(--accent-secondary)" }}>開發者聲明：</span>
-              本工具由開發者於業餘時間獨立建置，作為 <strong>Next.js 前端框架與 AWS Serverless 雲端運算架構</strong>之實作練習。本站完全非營利：不收取使用費、無付費牆，<strong>不放置任何廣告、聯盟推薦或第三方商業連結，也不接受贊助</strong>，開發者不因任何使用行為獲得報酬。若您有發現系統 Bug、對演算法有優化建議，或單純想進行技術交流，歡迎透過 GitHub Issue 與我聯繫。
+              本工具由開發者在業餘時間獨立製作，是網頁前端技術的實作練習。本站完全非營利：不收使用費、沒有付費牆，<strong style={{ color: "var(--text-primary)" }}>不放任何廣告、聯盟推薦或第三方商業連結，也不接受贊助</strong>，開發者不因任何使用行為獲得報酬。發現錯誤、對計算方式有改進建議，或想交流技術，歡迎在 GitHub Issue 留言。
             </p>
           </div>
-          
+
           <div className="p-4 rounded-xl" style={{ background: "rgba(245, 158, 11, 0.08)", border: "1px solid rgba(245, 158, 11, 0.2)" }}>
-            <p className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+            <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
               <span className="font-semibold" style={{ color: "var(--accent-warning)" }}>免責聲明：</span>
-              本工具僅提供客觀數據運算與情境模擬，所有試算結果均基於使用者自行輸入之假設參數，不代表未來實際投資績效。
-              本站不提供任何特定金融商品之買賣建議、投資分析或投資推薦，亦不構成《證券投資信託及顧問法》所規範之投資顧問服務。
-              投資有風險，使用者應自行判斷並承擔所有投資決策之結果。
+              本工具只做數字計算與情境試算，所有結果都依你自己輸入的假設算出，不代表未來實際的投資績效。
+              本站不提供任何特定金融商品的買賣建議、投資分析或推薦，也不是《證券投資信託及顧問法》所規範的投資顧問服務。
+              投資有風險，請自行判斷，並承擔所有投資決定的結果。
             </p>
           </div>
-          <p className="text-xs mt-4 text-center" style={{ color: "var(--text-muted)" }}>
+          <p className="text-xs mt-4 text-center" style={{ color: "var(--text-secondary)" }}>
             © {new Date().getFullYear()} LifeScope. 原始碼採 PolyForm Noncommercial 授權（僅供非商業使用）。
           </p>
         </div>

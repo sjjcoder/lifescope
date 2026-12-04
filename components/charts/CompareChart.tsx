@@ -26,10 +26,10 @@ export default function CompareChart({ data, loanYears, yearsToCompare }: { data
   if (!data || data.length === 0) return null;
 
   const last = data[data.length - 1];
-  const summary = `租屋 vs 買房淨資產對比：第 ${last.year} 年租屋淨資產 ${formatTWD(last.rentNetWorth)}，買房淨資產 ${formatTWD(last.buyNetWorth)}`;
+  const summary = `租屋或買房的淨資產比較：第 ${last.year} 年租屋 ${formatTWD(last.rentNetWorth)}，買房 ${formatTWD(last.buyNetWorth)}`;
 
   return (
-    <div className="h-[300px] w-full" role="img" aria-label={summary}>
+    <div className="h-[340px] w-full" role="img" aria-label={summary}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart
           data={formattedData}
@@ -61,26 +61,28 @@ export default function CompareChart({ data, loanYears, yearsToCompare }: { data
             }}
             itemStyle={{ color: "var(--text-primary)" }}
             labelFormatter={(label) => `第 ${label} 年`}
+            // 第二個參數是顯示名稱，要用第三個參數 item.dataKey 判斷（見 ProjectionChart 的說明）
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            formatter={(value: any, name: any) => {
-              if (name === "displayRentNetWorth") return [formatTWD(Number(value) * 10000), "租屋方案淨資產"];
-              if (name === "displayBuyNetWorth") return [formatTWD(Number(value) * 10000), "買房方案淨資產"];
+            formatter={(value: any, name: any, item: any) => {
+              const key = item?.dataKey;
+              if (key === "displayRentNetWorth") return [formatTWD(Number(value) * 10000), "租屋的淨資產"];
+              if (key === "displayBuyNetWorth") return [formatTWD(Number(value) * 10000), "買房的淨資產"];
               return [value, name];
             }}
           />
           {loanYears && yearsToCompare && loanYears <= yearsToCompare && (
-            <ReferenceLine 
-              x={loanYears} 
-              stroke="var(--text-muted)" 
-              strokeDasharray="3 3" 
-              label={{ position: 'insideTopLeft', value: `✨ 第 ${loanYears} 年房貸繳清`, fill: 'var(--text-muted)', fontSize: 12 }} 
+            <ReferenceLine
+              x={loanYears}
+              stroke="var(--text-muted)"
+              strokeDasharray="3 3"
+              label={{ position: 'insideTopLeft', value: `✨ 第 ${loanYears} 年房貸繳清`, fill: 'var(--text-muted)', fontSize: 14 }}
             />
           )}
-          <Legend verticalAlign="bottom" height={36} />
+          <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 15, lineHeight: 1.6, paddingTop: 8 }} />
           <Line
             type="monotone"
             dataKey="displayBuyNetWorth"
-            name="買房淨資產"
+            name="買房的淨資產"
             stroke="var(--accent-secondary)"
             strokeWidth={3}
             dot={false}
@@ -89,7 +91,7 @@ export default function CompareChart({ data, loanYears, yearsToCompare }: { data
           <Line
             type="monotone"
             dataKey="displayRentNetWorth"
-            name="租屋淨資產"
+            name="租屋的淨資產"
             stroke="var(--accent-primary)"
             strokeWidth={3}
             dot={false}

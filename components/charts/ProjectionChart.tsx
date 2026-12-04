@@ -40,10 +40,10 @@ export default function ProjectionChart({
   if (!data || data.length === 0) return null;
 
   const last = data[data.length - 1];
-  const summary = `資產成長曲線：第 ${last.year} 年名目總資產 ${formatTWD(last.assets)}，真實淨資產 ${formatTWD(last.realAssets)}，累計投入本金 ${formatTWD(last.invested)}`;
+  const summary = `資產成長曲線：第 ${last.year} 年帳面淨資產 ${formatTWD(last.assets)}，換算成今天的購買力 ${formatTWD(last.realAssets)}，累計投入本金 ${formatTWD(last.invested)}`;
 
   return (
-    <div className="h-[300px] w-full" role="img" aria-label={summary}>
+    <div className="h-[340px] w-full" role="img" aria-label={summary}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart
           data={formattedData}
@@ -93,23 +93,27 @@ export default function ProjectionChart({
               }
               return `第 ${label} 年`;
             }}
+            // Recharts 3 的第二個參數是 <Line name> 的顯示名稱，不是 dataKey；要用第三個參數 item.dataKey 判斷，
+            // 否則永遠落到最後的 fallback，提示框只會顯示沒有單位的「萬」數字。
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            formatter={(value: any, name: any) => {
-              if (name === "displayPortfolio") return [formatTWD(Number(value) * 10000), "投資帳戶總市值 (含借款)"];
-              if (name === "displayRealAssets") return [formatTWD(Number(value) * 10000), "真實淨資產 (扣除借款/通膨)"];
-              if (name === "displayInvested") return [formatTWD(Number(value) * 10000), "累計投入本金"];
-              if (name === "displayLoan") return [formatTWD(Number(value) * 10000), "尚未還清貸款"];
-              if (name === "eventImpact") return [formatTWD(Number(value)), "🌟 該年事件影響"];
+            formatter={(value: any, name: any, item: any) => {
+              const key = item?.dataKey;
+              if (key === "displayAssets") return [formatTWD(Number(value) * 10000), "帳面淨資產（還沒扣通膨）"];
+              if (key === "displayPortfolio") return [formatTWD(Number(value) * 10000), "投資帳戶總市值（含借的錢）"];
+              if (key === "displayRealAssets") return [formatTWD(Number(value) * 10000), "換算成今天的購買力（扣掉通膨）"];
+              if (key === "displayInvested") return [formatTWD(Number(value) * 10000), "累計投入本金"];
+              if (key === "displayLoan") return [formatTWD(Number(value) * 10000), "還沒還完的貸款"];
+              if (key === "eventImpact") return [formatTWD(Number(value)), "🌟 這一年的事件"];
               return [value, name];
             }}
           />
-          <Legend verticalAlign="bottom" height={36} />
+          <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 15, lineHeight: 1.6, paddingTop: 8 }} />
           {formattedData.some((d) => d.displayLoan > 0) && (
             <Line
               type="monotone"
               dataKey="displayPortfolio"
               name="投資帳戶總市值"
-              stroke="#3b82f6"
+              stroke="var(--accent-secondary)"
               strokeWidth={3}
               dot={false}
             />
@@ -117,7 +121,7 @@ export default function ProjectionChart({
           <Line
             type="monotone"
             dataKey="displayRealAssets"
-            name="真實淨資產"
+            name="換算成今天的購買力"
             stroke="#f59e0b"
             strokeWidth={3}
             strokeDasharray={formattedData.some((d) => d.displayLoan > 0) ? "5 5" : undefined}
@@ -135,7 +139,7 @@ export default function ProjectionChart({
           <Area
             type="monotone"
             dataKey="displayAssets"
-            name="名目總資產"
+            name="帳面淨資產"
             stroke="var(--accent-primary)"
             strokeWidth={3}
             fillOpacity={1}
@@ -149,14 +153,16 @@ export default function ProjectionChart({
                 key={i}
                 x={ev.year}
                 y={dataPoint.displayRealAssets}
-                r={6}
-                fill="var(--bg-primary)"
-                stroke="var(--accent-primary)"
-                strokeWidth={2}
-                style={{ cursor: "pointer" }}
-                onClick={() => onEventClick?.(ev.year, i)}
+                r={7}
+                // 看得到的圓點 14px，但外面包一圈透明的 44px 圓，手指點得到（易讀標準：可點的東西 ≥ 44px）
+                shape={(dot) => (
+                  <g style={{ cursor: "pointer" }} onClick={() => onEventClick?.(ev.year, i)}>
+                    <circle cx={dot.cx} cy={dot.cy} r={22} fill="transparent" />
+                    <circle cx={dot.cx} cy={dot.cy} r={7} fill="var(--bg-primary)" stroke="var(--accent-primary)" strokeWidth={2} />
+                  </g>
+                )}
               >
-                <Label value={`🌟 ${ev.name}`} position="top" fill="var(--text-primary)" fontSize={12} offset={10} />
+                <Label value={`🌟 ${ev.name}`} position="top" fill="var(--text-primary)" fontSize={14} offset={10} />
               </ReferenceDot>
             );
           })}

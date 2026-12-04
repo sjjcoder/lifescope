@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 
 // 格式化完整數字（帶千分位）。decimals > 0 時保留該位數的小數（供 step 為小數的欄位，如摩擦損耗 0.1% 使用）。
 export function formatNumber(num: number, decimals: number = 0): string {
@@ -42,6 +42,7 @@ function FormattedNumberInput({
   max,
   decimals = 0,
   ariaLabel,
+  id,
 }: {
   value: number;
   onCommit: (v: number) => void;
@@ -50,6 +51,7 @@ function FormattedNumberInput({
   max?: number;
   decimals?: number;
   ariaLabel?: string;
+  id?: string;
 }) {
   const [text, setText] = useState(formatNumber(value, decimals));
   const [isEditing, setIsEditing] = useState(false);
@@ -75,6 +77,7 @@ function FormattedNumberInput({
     <input
       type="text"
       inputMode="decimal"
+      id={id}
       aria-label={ariaLabel}
       value={text}
       onFocus={() => {
@@ -167,22 +170,24 @@ export function SliderInput({
     onChange(newVal);
   };
 
+  // − / + 按鈕：44×44px 的實際按鈕（易讀標準：可點的東西 ≥ 44px），放在滑桿兩側，和數字輸入框分開，間距 ≥ 8px
+  const stepButtonClass =
+    "w-11 h-11 shrink-0 flex items-center justify-center rounded-lg border transition-all text-xl font-bold select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2";
+  const stepButtonStyle = {
+    borderColor: "var(--border-chip)",
+    background: "var(--bg-secondary)",
+    color: "var(--text-primary)",
+    "--tw-ring-color": "var(--accent-primary)",
+  } as React.CSSProperties;
+
   return (
-    <div className="mb-5">
-      <div className="flex justify-between items-center mb-1.5">
-        <label htmlFor={id} className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+    <div className="mb-6">
+      {/* 第一列：名稱 + 數字輸入框；畫面窄時數字框自動換到下一行，不會擠出畫面 */}
+      <div className="flex flex-wrap justify-between items-center gap-x-3 gap-y-1 mb-1">
+        <label htmlFor={id} className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
           {label}
         </label>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={handleDecrement}
-            aria-label={`減少${label}`}
-            className="relative w-6 h-6 flex items-center justify-center rounded-md border transition-all text-xs font-bold select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 before:content-[''] before:absolute before:-inset-2"
-            style={{ borderColor: "var(--border-subtle)", background: "var(--bg-secondary)", color: "var(--text-secondary)", "--tw-ring-color": "var(--accent-primary)" } as React.CSSProperties}
-          >
-            -
-          </button>
+        <div className="flex items-center gap-1.5 ml-auto">
           <FormattedNumberInput
             value={localValue}
             onCommit={(v) => {
@@ -193,37 +198,85 @@ export function SliderInput({
             ariaLabel={label}
             min={min}
             decimals={decimals}
-            className="input-field text-right !w-28 !py-1 !px-2 text-sm number-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            className="input-field text-right !w-32 !py-1 !px-2 number-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           />
-          <button
-            type="button"
-            onClick={handleIncrement}
-            aria-label={`增加${label}`}
-            className="relative w-6 h-6 flex items-center justify-center rounded-md border transition-all text-xs font-bold select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 before:content-[''] before:absolute before:-inset-2"
-            style={{ borderColor: "var(--border-subtle)", background: "var(--bg-secondary)", color: "var(--text-secondary)", "--tw-ring-color": "var(--accent-primary)" } as React.CSSProperties}
-          >
-            +
-          </button>
-          <span className="text-sm ml-1 shrink-0 w-5" style={{ color: "var(--text-secondary)" }}>{unit}</span>
+          <span className="text-sm shrink-0 min-w-5" style={{ color: "var(--text-secondary)" }}>{unit}</span>
         </div>
       </div>
-      <input
-        type="range"
-        id={id}
-        aria-label={label}
-        value={localValue}
-        onChange={handleRangeChange}
-        onMouseUp={handleRangeCommit}
-        onTouchEnd={handleRangeCommit}
-        onKeyUp={handleRangeCommit}
-        onBlur={handleRangeCommit}
-        min={min}
-        max={currentMax}
-        step={step}
-        className="w-full cursor-ew-resize"
-      />
-      {hint && <p className="text-[11px] mt-1.5 opacity-60 leading-relaxed" style={{ color: "var(--text-muted)" }}>{hint}</p>}
+      {/* 第二列：− 滑桿 + */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={handleDecrement}
+          aria-label={`減少${label}`}
+          className={stepButtonClass}
+          style={stepButtonStyle}
+        >
+          −
+        </button>
+        <input
+          type="range"
+          id={id}
+          aria-label={label}
+          value={localValue}
+          onChange={handleRangeChange}
+          onMouseUp={handleRangeCommit}
+          onTouchEnd={handleRangeCommit}
+          onKeyUp={handleRangeCommit}
+          onBlur={handleRangeCommit}
+          min={min}
+          max={currentMax}
+          step={step}
+          className="flex-1 min-w-0 cursor-ew-resize"
+        />
+        <button
+          type="button"
+          onClick={handleIncrement}
+          aria-label={`增加${label}`}
+          className={stepButtonClass}
+          style={stepButtonStyle}
+        >
+          +
+        </button>
+      </div>
+      {hint && <p className="text-xs mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>{hint}</p>}
     </div>
+  );
+}
+
+/**
+ * 「？」說明按鈕：點一下打開、再點一下收起（易讀標準：說明一律點擊打開，不靠滑鼠移上去）。
+ * 按鈕本身 44×44px；說明文字用 hidden 收起，aria-controls 永遠指得到元素。
+ */
+export function ExplainToggle({ term, children }: { term: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        aria-label={`${term}是什麼意思？`}
+        onClick={() => setOpen((o) => !o)}
+        className="w-11 h-11 shrink-0 inline-flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+      >
+        <span
+          aria-hidden="true"
+          className="w-7 h-7 inline-flex items-center justify-center rounded-full border text-sm font-bold"
+          style={{
+            borderColor: open ? "var(--accent-primary)" : "var(--border-chip)",
+            color: open ? "var(--accent-primary)" : "var(--text-secondary)",
+            background: "var(--bg-secondary)",
+          }}
+        >
+          ?
+        </span>
+      </button>
+      <span id={panelId} hidden={!open} className="basis-full text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+        {children}
+      </span>
+    </>
   );
 }
 
@@ -236,6 +289,7 @@ export function CompactInput({
   step = 1,
   min,
   max,
+  explain,
 }: {
   label: string;
   value: number;
@@ -244,21 +298,27 @@ export function CompactInput({
   step?: number;
   min?: number;
   max?: number;
+  /** 白話說明；有給就在名稱旁邊放一個「？」，點了才展開 */
+  explain?: React.ReactNode;
 }) {
+  const inputId = useId();
   return (
     <div>
-      <label className="text-xs block mb-1 font-medium" style={{ color: "var(--text-secondary)" }}>{label}</label>
+      <div className="flex flex-wrap items-center gap-x-1 min-h-11 mb-1">
+        <label htmlFor={inputId} className="text-sm font-medium" style={{ color: "var(--text-secondary)" }}>{label}</label>
+        {explain && <ExplainToggle term={label}>{explain}</ExplainToggle>}
+      </div>
       <div className="flex items-center gap-1.5">
         <FormattedNumberInput
+          id={inputId}
           value={value}
           onCommit={onChange}
-          ariaLabel={label}
           min={min}
           max={max}
           decimals={getDecimalPlaces(step)}
-          className="input-field !py-1.5 !px-2 text-sm number-display flex-1 text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          className="input-field !py-1.5 !px-2 number-display flex-1 min-w-0 text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
         />
-        <span className="text-xs shrink-0 w-4" style={{ color: "var(--text-secondary)" }}>{unit}</span>
+        <span className="text-sm shrink-0 min-w-4" style={{ color: "var(--text-secondary)" }}>{unit}</span>
       </div>
     </div>
   );
@@ -313,7 +373,7 @@ export function SubSectionHeader({
       {onChange ? (
         // 整列包在同一個 <label> 裡：點文字、色點或開關都會原生觸發 checkbox，
         // 不用另外寫 onClick，也不會有「外層點擊 + 內層 checkbox」疊加雙重觸發的風險。
-        <label className="flex items-center justify-between cursor-pointer select-none -m-2 p-2 rounded-lg transition-colors hover:bg-white/[0.03]">
+        <label className="flex items-center justify-between gap-3 min-h-11 cursor-pointer select-none -m-2 p-2 rounded-lg transition-colors hover:bg-white/[0.03]">
           <input
             type="checkbox"
             className="sr-only peer"
@@ -367,7 +427,7 @@ export function ToggleSwitch({
   colorClass: string;
 }) {
   return (
-    <label className="relative inline-flex items-center cursor-pointer p-2 -m-2">
+    <label className="relative inline-flex items-center justify-center min-w-11 min-h-11 cursor-pointer">
       <input type="checkbox" className="sr-only peer" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <ToggleTrack colorClass={colorClass} />
     </label>
@@ -386,9 +446,9 @@ export function StatCard({
   color?: string;
 }) {
   return (
-    <div className="stat-card">
+    <div className="stat-card min-w-0">
       <p className="text-sm font-medium mb-1" style={{ color: "var(--text-secondary)" }}>{label}</p>
-      <p className="text-2xl sm:text-3xl font-bold number-display" style={{ color: color || "var(--text-primary)" }}>{value}</p>
+      <p className="text-2xl font-bold number-display break-words" style={{ color: color || "var(--text-primary)" }}>{value}</p>
       {sub && <p className="text-sm mt-1" style={{ color: "var(--text-secondary)" }}>{sub}</p>}
     </div>
   );

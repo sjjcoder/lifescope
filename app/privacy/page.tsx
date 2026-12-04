@@ -7,10 +7,10 @@ export default function PrivacyPolicyPage() {
       <Navbar />
       <main className="flex-1 pt-24 pb-12">
         <div className="max-w-3xl mx-auto px-4 sm:px-6">
-          <div className="glass-card p-8">
+          <div className="glass-card p-5 sm:p-8">
             <h1 className="text-2xl font-bold mb-6">隱私權政策 (Privacy Policy)</h1>
             
-            <div className="space-y-6 text-sm" style={{ color: "var(--text-secondary)" }}>
+            <div className="space-y-6 text-base" style={{ color: "var(--text-secondary)" }}>
               <section>
                 <h2 className="text-lg font-semibold mb-2" style={{ color: "var(--text-primary)" }}>1. 資料收集與儲存</h2>
                 <p className="leading-relaxed">
@@ -22,7 +22,7 @@ export default function PrivacyPolicyPage() {
               <section>
                 <h2 className="text-lg font-semibold mb-2" style={{ color: "var(--text-primary)" }}>2. 資料的傳輸與運算</h2>
                 <p className="leading-relaxed">
-                  所有的「複利試算」、「目標回推」、「租屋 vs 買房對比」與「蒙地卡羅壓測」，都完全在您的瀏覽器裡計算。
+                  所有的「複利試算」、「目標回推」、「租屋或買房」與「1,000 種未來試算（蒙地卡羅模擬）」，都完全在您的瀏覽器裡計算。
                   您輸入的財務參數不會傳送到任何伺服器。
                   如同一般網站服務，網站主機（Vercel）的基礎設施可能會短暫保留含 IP 位址的連線記錄以維護服務安全，但這些記錄不含您輸入的財務參數。
                   網站字型由本站自行提供，瀏覽頁面時不會向第三方字型服務發出請求。

@@ -22,6 +22,8 @@ import {
   MCResult,
 } from "@/lib/calculator";
 import type { MonteCarloRequest, MonteCarloResponse } from "@/lib/montecarlo";
+import { MC_PATHS_SHOWN, summarizeMonteCarlo } from "@/lib/mcSummary";
+import { MC_RUN_BUTTON_LABEL, SHARED_SETTINGS_LABEL, TAB_ICONS, TAB_LABELS } from "@/lib/labels";
 import {
   getScenarios,
   saveScenario,
@@ -32,6 +34,7 @@ import {
 import {
   CompactInput,
   StatCard,
+  ExplainToggle,
 } from "@/components/simulator/SimulatorInputs";
 import BasicTab from "@/components/simulator/BasicTab";
 import HousingTab from "@/components/simulator/HousingTab";
@@ -76,8 +79,8 @@ function isMCResult(value: unknown): value is MCResult {
 }
 
 // 錯誤訊息＝發生什麼＋可以怎麼做（易讀標準 §3）
-const MC_ERROR_INPUT = "有些數字超出可以計算的範圍。請檢查你輸入的數字，再按一次模擬按鈕。";
-const MC_ERROR_FAILED = "這次模擬沒有完成。請重新整理頁面，再按一次模擬按鈕。";
+const MC_ERROR_INPUT = `有些數字超出可以計算的範圍。請檢查你輸入的數字，再按一次「${MC_RUN_BUTTON_LABEL}」。`;
+const MC_ERROR_FAILED = `這次試算沒有完成。請重新整理頁面，再按一次「${MC_RUN_BUTTON_LABEL}」。`;
 
 // 瀏覽器不支援 Web Worker、或 Worker 載入失敗時，改在主執行緒算（1,000 條路徑約數十毫秒，只會短暫卡一下）
 async function simulateOnMainThread(request: MonteCarloRequest): Promise<MonteCarloResponse> {
@@ -192,6 +195,8 @@ function SimulatorContent() {
     dynamicRatio: 20,
   });
   const [mcResult, setMcResult] = useState<MCResult | null>(null);
+  // 按下試算當時選的階段：結果摘要的說法跟著「那一次」走，不跟著之後又切換的按鈕
+  const [mcResultPhase, setMcResultPhase] = useState<MCParams["phase"]>("accumulation");
   const [isLoadingMC, setIsLoadingMC] = useState(false);
   const [mcError, setMcError] = useState("");
   // 記住上次成功模擬時的輸入快照；任何會影響結果的參數一變動就與快照不同 → 結果過期，結果區顯示重新執行提示
@@ -309,6 +314,7 @@ function SimulatorContent() {
       }
       if (!isMCResult(response.result)) throw new Error("Unexpected result shape");
       setMcResult(response.result);
+      setMcResultPhase(mcParams.phase);
       setMcResultInputsKey(mcInputsKey);
     } catch {
       setMcError(MC_ERROR_FAILED);
@@ -359,13 +365,26 @@ function SimulatorContent() {
   const housingFinal = housingData[housingData.length - 1];
   const housingDiff = housingFinal ? housingFinal.rentNetWorth - housingFinal.buyNetWorth : 0;
 
+  // 1,000 種未來試算：用「結果本身」的最後一年與當時的階段寫白話摘要（參數改過、結果過期時也不會對不上）
+  const mcLast = mcResult ? mcResult.percentilePaths[mcResult.percentilePaths.length - 1] : null;
+  const mcSummary = mcResult && mcLast
+    ? summarizeMonteCarlo({
+        successRate: mcResult.successRate,
+        numSimulations: MC_PATHS_SHOWN,
+        years: mcLast.year,
+        phase: mcResultPhase,
+        medianEnding: mcLast.p50,
+        badLuckEnding: mcLast.p10,
+      })
+    : null;
+
   const handleSave = () => {
     if (!saveName.trim()) {
-      setSaveMessage("請輸入劇本名稱");
+      setSaveMessage("還沒有劇本名稱。請先在框裡輸入名稱，再按「存檔」。");
       return;
     }
     if (!canSaveMore()) {
-      setSaveMessage("最多可存 3 組劇本，請先刪除一組再存檔");
+      setSaveMessage("最多只能存 3 組劇本。請先刪除一組，再按「存檔」。");
       return;
     }
     const result = saveScenario({
@@ -443,24 +462,20 @@ function SimulatorContent() {
               財務<span style={{ color: "var(--accent-primary)" }}>沙盤推演</span>
             </h1>
             <p className="text-base" style={{ color: "var(--text-secondary)" }}>
-              拖動滑桿即時看到你的財務未來走向。所有試算都在你的瀏覽器裡完成，資料不會上傳。
+              拉動滑桿，馬上看到你的錢未來會怎麼變。所有試算都在你的瀏覽器裡完成，資料不會上傳。
             </p>
           </div>
 
-          {/* Tabs — kept above any content that changes size per tab, so the nav row itself never jumps when switching */}
+          {/* Tabs — kept above any content that changes size per tab, so the nav row itself never jumps when switching.
+              手機上排成 2×2，不用左右捲動也看得到四個分頁；md 以上排成一列 */}
           <div
             role="tablist"
-            aria-label="分析模式"
+            aria-label="試算種類"
             onKeyDown={onTabKeyDown}
-            className="flex gap-2 mb-6 p-1 rounded-xl w-fit max-w-full overflow-x-auto no-print"
+            className="grid grid-cols-2 md:flex gap-2 mb-6 p-1 rounded-xl md:w-fit max-w-full no-print"
             style={{ background: "var(--bg-secondary)" }}
           >
-            {([
-              ["basic", "📈 複利試算"],
-              ["goal", "🎯 目標回推"],
-              ["mc", "🎲 蒙地卡羅壓測"],
-              ["housing", "🏠 租屋 vs 買房"],
-            ] as [TabId, string][]).map(([id, label]) => (
+            {TAB_ORDER.map((id) => (
               <button
                 key={id}
                 id={`tab-${id}`}
@@ -468,10 +483,10 @@ function SimulatorContent() {
                 aria-selected={activeTab === id}
                 aria-controls={`panel-${id}`}
                 tabIndex={activeTab === id ? 0 : -1}
-                className={`tab-button shrink-0 whitespace-nowrap ${activeTab === id ? "active" : ""}`}
+                className={`tab-button text-center md:whitespace-nowrap ${activeTab === id ? "active" : ""}`}
                 onClick={() => setActiveTab(id)}
               >
-                {label}
+                <span aria-hidden="true">{TAB_ICONS[id]}</span> {TAB_LABELS[id]}
               </button>
             ))}
           </div>
@@ -479,30 +494,34 @@ function SimulatorContent() {
           {/* === Global Config Band (basic/mc/goal only — housing uses its own independent params) === */}
           {activeTab !== "housing" && (
             <div className="glass-card p-5 mb-6 relative overflow-hidden" style={{ border: "1px solid var(--accent-primary-dim)" }}>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold flex items-center gap-2" style={{ color: "var(--accent-primary)" }}>
-                    <span className="w-1.5 h-4 rounded-full bg-blue-500" />
-                    全局基礎參數
+              <div className="flex flex-col gap-3 mb-5">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <h2 className="text-base font-bold flex items-center gap-2" style={{ color: "var(--accent-primary)" }}>
+                    <span className="w-1.5 h-4 rounded-full bg-blue-500" aria-hidden="true" />
+                    {SHARED_SETTINGS_LABEL}
+                  </h2>
+                  <span className="text-sm" style={{ color: "var(--text-secondary)" }}>
+                    （「{TAB_LABELS.basic}」「{TAB_LABELS.goal}」「{TAB_LABELS.mc}」都會用到）
                   </span>
-                  <span className="text-xs opacity-70" style={{ color: "var(--text-muted)" }}>（影響「複利試算」「蒙地卡羅壓測」與「目標回推」）</span>
                 </div>
 
                 {/* 市場假設快捷鍵（資產類別，非具名標的 —— 見 MARKET_PRESETS 上方註解） */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-medium mr-1" style={{ color: "var(--text-secondary)" }}>
-                    快速套用市場假設<span className="font-normal" style={{ color: "var(--text-muted)" }}>（各資產類別的歷史統計，可自行調整）</span>：
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium mr-1 basis-full sm:basis-auto" style={{ color: "var(--text-secondary)" }}>
+                    一鍵帶入市場假設<span className="font-normal" style={{ color: "var(--text-muted)" }}>（各類資產的歷史統計，帶入後可以自己改）</span>：
                   </span>
                   {MARKET_PRESETS.map((preset) => {
                     const isSelected = basicParams.annualReturn === preset.return && mcParams.volatility === preset.vol;
                     return (
                     <button
                       key={preset.name}
+                      type="button"
+                      aria-pressed={isSelected}
                       onClick={() => {
                         updateBasic("annualReturn", preset.return);
                         updateMC("volatility", preset.vol);
                       }}
-                      className={`px-2.5 py-1 text-[11px] rounded-full border transition-all cursor-pointer active:scale-95 ${isSelected ? "" : "chip-button"}`}
+                      className={`chip-size rounded-full border transition-all cursor-pointer active:scale-95 ${isSelected ? "" : "chip-button"}`}
                       style={isSelected ? {
                         borderColor: "var(--accent-primary)",
                         background: "var(--accent-primary-dim)",
@@ -517,12 +536,17 @@ function SimulatorContent() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-4">
-                <CompactInput label="現有資產" value={basicParams.currentAssets} onChange={(v) => updateBasic("currentAssets", v)} unit="元" step={100000} min={0} max={150000000} />
-                <CompactInput label="計畫年數" value={basicParams.investmentYears} onChange={(v) => updateBasic("investmentYears", v)} unit="年" step={1} min={1} max={50} />
-                <CompactInput label="年化報酬率" value={basicParams.annualReturn} onChange={(v) => updateBasic("annualReturn", v)} unit="%" step={0.5} min={0} max={20} />
-                <CompactInput label="通膨率" value={basicParams.inflationRate} onChange={(v) => updateBasic("inflationRate", v)} unit="%" step={0.5} min={0} max={10} />
-                <CompactInput label="年調薪幅度" value={basicParams.salaryGrowthRate} onChange={(v) => updateBasic("salaryGrowthRate", v)} unit="%" step={0.5} min={0} max={10} />
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-4">
+                <CompactInput label="現有資產" value={basicParams.currentAssets} onChange={(v) => updateBasic("currentAssets", v)} unit="元" step={100000} min={0} max={150000000}
+                  explain="現在已經有的存款和投資，加起來的總額。" />
+                <CompactInput label="計畫年數" value={basicParams.investmentYears} onChange={(v) => updateBasic("investmentYears", v)} unit="年" step={1} min={1} max={50}
+                  explain="要往後算幾年。例如 30，就是看 30 年後的情況。" />
+                <CompactInput label="年化報酬率" value={basicParams.annualReturn} onChange={(v) => updateBasic("annualReturn", v)} unit="%" step={0.5} min={0} max={20}
+                  explain="投資平均每年賺幾 %。例如 7%：100 萬放一年，平均變成 107 萬。這是假設，不是保證。" />
+                <CompactInput label="通膨率" value={basicParams.inflationRate} onChange={(v) => updateBasic("inflationRate", v)} unit="%" step={0.5} min={0} max={10}
+                  explain="物價每年漲幾 %。物價漲了，同樣的錢能買的東西就變少。" />
+                <CompactInput label="年調薪幅度" value={basicParams.salaryGrowthRate} onChange={(v) => updateBasic("salaryGrowthRate", v)} unit="%" step={0.5} min={0} max={10}
+                  explain="薪水每年調高幾 %。每月投資的金額也會跟著一起增加。" />
               </div>
             </div>
           )}
@@ -595,38 +619,40 @@ function SimulatorContent() {
               {/* === Life Path Panel (basic + mc only) === */}
               {(activeTab === "basic" || activeTab === "mc") && (
                 <div className="glass-card p-5">
-                  <h3 className="text-sm font-semibold mb-4 flex items-center gap-2" style={{ color: "var(--text-secondary)" }}>
-                    <span className="w-1.5 h-4 rounded-full bg-violet-500" />
-                    🧬 人生路徑發展 (Life Path)
-                    <span className="text-xs font-normal ml-1" style={{ color: "var(--text-muted)" }}>— 設定各階段家庭規模，自動套用經濟學遞減開支模型</span>
+                  <h3 className="text-base font-semibold mb-1 flex items-center gap-2" style={{ color: "var(--text-primary)" }}>
+                    <span className="w-1.5 h-4 rounded-full bg-violet-500" aria-hidden="true" />
+                    👪 家庭人數變化
                   </h3>
+                  <p className="text-sm mb-4" style={{ color: "var(--text-secondary)" }}>
+                    設定每個階段家裡有幾個人，生活費會跟著調整。人多會多花，但不是照人數加倍。
+                  </p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {lifeStages.map((stage, i) => (
                       <div key={i} className="p-4 rounded-xl flex flex-col gap-3" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border-subtle)" }}>
-                        <div className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{STAGE_LABELS[i]}</div>
+                        <div className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>{STAGE_LABELS[i]}</div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs shrink-0" style={{ color: "var(--text-muted)" }}>至第</span>
+                          <span className="text-sm shrink-0" style={{ color: "var(--text-secondary)" }}>到第</span>
                           <input
                             type="number"
                             aria-label={`${STAGE_LABELS[i]} 持續到第幾年`}
                             value={stage.endYear}
                             onChange={(e) => { const v = [...lifeStages]; v[i] = {...v[i], endYear: Math.max(1, Math.min(50, Number(e.target.value)))}; setLifeStages(v); }}
-                            className="input-field !w-20 !py-1 !px-2 text-sm text-center"
+                            className="input-field !w-20 !py-1 !px-2 text-center"
                             min={1} max={50}
                           />
-                          <span className="text-xs shrink-0" style={{ color: "var(--text-muted)" }}>年</span>
+                          <span className="text-sm shrink-0" style={{ color: "var(--text-secondary)" }}>年</span>
                         </div>
                         <select
-                          aria-label={`${STAGE_LABELS[i]} 家庭規模`}
+                          aria-label={`${STAGE_LABELS[i]} 家裡幾個人`}
                           value={stage.familySize}
                           onChange={(e) => { const v = [...lifeStages]; v[i] = {...v[i], familySize: Number(e.target.value)}; setLifeStages(v); }}
-                          className="w-full p-2 rounded-lg border text-sm"
-                          style={{ background: "var(--bg-primary)", borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+                          className="w-full min-h-11 px-2 rounded-lg border text-base"
+                          style={{ background: "var(--bg-primary)", borderColor: "var(--border-chip)", color: "var(--text-primary)" }}
                         >
                           {FAMILY_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                         </select>
-                        <div className="text-xs" style={{ color: "var(--text-muted)" }}>
-                          開支乘數：<span className="font-semibold" style={{ color: "var(--accent-primary)" }}>{FAMILY_MULTIPLIERS[stage.familySize]}x</span>
+                        <div className="text-sm" style={{ color: "var(--text-secondary)" }}>
+                          生活費是一個人的 <span className="font-semibold" style={{ color: "var(--accent-primary)" }}>{FAMILY_MULTIPLIERS[stage.familySize]} 倍</span>
                         </div>
                       </div>
                     ))}
@@ -637,38 +663,38 @@ function SimulatorContent() {
               {/* === Tab-specific Results === */}
               {activeTab === "basic" ? (
                 <>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <StatCard 
-                      label="最終淨資產" 
-                      value={formatTWD(finalAssets)} 
-                      sub={`${basicParams.investmentYears} 年後`} 
-                      color="var(--accent-primary)" 
+                  <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+                    <StatCard
+                      label="最後的淨資產"
+                      value={formatTWD(finalAssets)}
+                      sub={`${basicParams.investmentYears} 年後（帳面金額）`}
+                      color="var(--accent-primary)"
                     />
-                    <StatCard 
-                      label="最終投資市值" 
-                      value={formatTWD(finalPortfolio)} 
-                      sub={finalLoan > 0 ? `(含未還貸款 ${formatTWD(finalLoan)})` : "投資總規模"} 
-                      color="#3b82f6" 
+                    <StatCard
+                      label="最後的投資市值"
+                      value={formatTWD(finalPortfolio)}
+                      sub={finalLoan > 0 ? `含還沒還的貸款 ${formatTWD(finalLoan)}` : "投資帳戶的總值"}
+                      color="var(--accent-secondary)"
                     />
-                    <StatCard label="投資報酬" value={formatTWD(totalReturns)} sub={`報酬率 ${totalInvested > 0 ? ((totalReturns / totalInvested) * 100).toFixed(0) : 0}%`} color="var(--accent-success)" />
-                    <StatCard label="月被動收入" value={formatTWD(monthlyPassiveIncome)} sub="最終名目淨資產 × 4% ÷ 12" color="var(--accent-secondary)" />
+                    <StatCard label="投資賺到的錢" value={formatTWD(totalReturns)} sub={`是投入本金的 ${totalInvested > 0 ? ((totalReturns / totalInvested) * 100).toFixed(0) : 0}%`} color="var(--accent-success)" />
+                    <StatCard label="每月可領（4% 法則）" value={formatTWD(monthlyPassiveIncome)} sub="最後的帳面淨資產 × 4% ÷ 12" color="var(--accent-secondary)" />
                   </div>
 
                   {fireYears !== null ? (
                     <div className="glass-card p-5 flex items-center gap-4">
-                      <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl animate-float" style={{ background: "var(--accent-primary-dim)" }}>🔥</div>
+                      <div className="w-14 h-14 shrink-0 rounded-2xl flex items-center justify-center text-2xl animate-float" style={{ background: "var(--accent-primary-dim)" }} aria-hidden="true">🔥</div>
                       <div>
-                        <p className="text-base" style={{ color: "var(--text-secondary)" }}>預計達成財務自由</p>
+                        <p className="text-base" style={{ color: "var(--text-secondary)" }}>預計可以財務自由（提早退休）</p>
                         <p className="text-3xl font-bold my-1"><span style={{ color: "var(--accent-primary)" }}>{fireYears}</span> 年後</p>
-                        <p className="text-sm" style={{ color: "var(--text-muted)" }}>被動收入 ≥ 通膨調整後年支出（4% 法則）</p>
+                        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>到時每年領出資產的 4%，就夠付當年的生活費（4% 法則）。</p>
                       </div>
                     </div>
                   ) : (
                     <div className="glass-card p-5 flex items-center gap-4">
-                      <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl" style={{ background: "rgba(239, 68, 68, 0.15)" }}>⚠️</div>
+                      <div className="w-14 h-14 shrink-0 rounded-2xl flex items-center justify-center text-2xl" style={{ background: "rgba(239, 68, 68, 0.15)" }} aria-hidden="true">⚠️</div>
                       <div>
-                        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>以目前參數，100 年內無法達成財務自由</p>
-                        <p className="text-xs" style={{ color: "var(--text-muted)" }}>試試提高月投資額或年化報酬率</p>
+                        <p className="text-base" style={{ color: "var(--text-primary)" }}>照目前的數字，100 年內還無法財務自由。</p>
+                        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>可以試著調整月投資額或月支出，看看差多少。</p>
                       </div>
                     </div>
                   )}
@@ -683,57 +709,59 @@ function SimulatorContent() {
                   </div>
 
                   <div className="glass-card p-5">
-                    <h3 className="font-semibold text-sm mb-3" style={{ color: "var(--text-secondary)" }}>📋 圖表名詞說明</h3>
-                    <ul className="space-y-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
+                    <h3 className="font-semibold text-base mb-3" style={{ color: "var(--text-primary)" }}>📋 圖上每條線是什麼</h3>
+                    <ul className="space-y-2 text-sm" style={{ color: "var(--text-secondary)" }}>
                       {isLeverageEnabled && (
-                        <li>• <b>投資帳戶總市值</b>：帳戶內全部資金的市值，含借貸投入市場的錢，尚未扣除還欠的貸款本金。</li>
+                        <li>• <b style={{ color: "var(--text-primary)" }}>投資帳戶總市值</b>：帳戶裡全部的錢，包含借來投資的錢。還沒扣掉要還的貸款。</li>
                       )}
-                      <li>• <b>名目總資產</b>：{isLeverageEnabled ? "投資帳戶總市值再扣除尚未還清的貸款本金" : "投資帳戶市值"}，也就是當年帳面上的實際淨資產（未考慮通膨）。</li>
-                      <li>• <b>真實淨資產</b>：把名目總資產換算成「今天的購買力」，反映通膨侵蝕後實際能買到多少東西。</li>
-                      <li>• <b>投入本金</b>：累計自己實際投入的資金（不含借貸），作為對照市場報酬貢獻的基準線。</li>
-                      <li>• 年限越長、通膨累積越多，名目總資產與真實淨資產兩線會逐漸拉開。</li>
+                      <li>• <b style={{ color: "var(--text-primary)" }}>帳面淨資產</b>：{isLeverageEnabled ? "投資帳戶總市值扣掉還沒還的貸款" : "投資帳戶的市值"}，也就是那一年帳面上的金額（還沒扣通膨）。</li>
+                      <li>• <b style={{ color: "var(--text-primary)" }}>換算成今天的購買力</b>：把帳面淨資產扣掉通膨，看看等於今天的多少錢。</li>
+                      <li>• <b style={{ color: "var(--text-primary)" }}>投入本金</b>：自己一路放進去的錢加起來（不含借的錢），用來對照賺了多少。</li>
+                      <li>• 年數越長，物價漲越多，「帳面淨資產」和「換算成今天的購買力」兩條線會差越多。</li>
                     </ul>
                   </div>
                 </>
               ) : activeTab === "housing" ? (
                 <>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <StatCard label="租屋淨資產" value={formatTWD(housingFinal?.rentNetWorth || 0)} sub={`${housingParams.yearsToCompare} 年後`} color={housingDiff > 0 ? "var(--accent-primary)" : "var(--text-secondary)"} />
-                    <StatCard label="買房淨資產" value={formatTWD(housingFinal?.buyNetWorth || 0)} sub={`${housingParams.yearsToCompare} 年後`} color={housingDiff <= 0 ? "var(--accent-primary)" : "var(--text-secondary)"} />
-                    <StatCard label="差額" value={`${housingDiff > 0 ? "租屋勝" : "買房勝"} ${formatTWD(Math.abs(housingDiff))}`} color={housingDiff > 0 ? "var(--accent-success)" : "var(--accent-secondary)"} />
-                    <StatCard label={(housingParams.graceYears ?? 0) > 0 ? "月房貸 (寬限期後)" : "月房貸"} value={formatTWD(displayMortgage)} sub={`vs 月租 ${formatTWD(housingParams.monthlyRent)}`} />
+                  <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+                    <StatCard label="租屋的淨資產" value={formatTWD(housingFinal?.rentNetWorth || 0)} sub={`${housingParams.yearsToCompare} 年後`} color={housingDiff > 0 ? "var(--accent-primary)" : "var(--text-secondary)"} />
+                    <StatCard label="買房的淨資產" value={formatTWD(housingFinal?.buyNetWorth || 0)} sub={`${housingParams.yearsToCompare} 年後`} color={housingDiff <= 0 ? "var(--accent-primary)" : "var(--text-secondary)"} />
+                    <StatCard label="兩者相差" value={`${housingDiff > 0 ? "租屋多" : "買房多"} ${formatTWD(Math.abs(housingDiff))}`} color={housingDiff > 0 ? "var(--accent-success)" : "var(--accent-secondary)"} />
+                    <StatCard label={(housingParams.graceYears ?? 0) > 0 ? "每月房貸（寬限期後）" : "每月房貸"} value={formatTWD(displayMortgage)} sub={`每月房租 ${formatTWD(housingParams.monthlyRent)}`} />
                   </div>
                   <div className="glass-card p-5">
-                    <h3 className="font-semibold text-base mb-4" style={{ color: "var(--text-secondary)" }}>淨資產對比曲線</h3>
+                    <h3 className="font-semibold text-base mb-4" style={{ color: "var(--text-primary)" }}>租屋和買房，淨資產怎麼變</h3>
                     <CompareChart data={housingData} loanYears={housingParams.loanYears} yearsToCompare={housingParams.yearsToCompare} />
                   </div>
                   <div className="glass-card p-5">
-                    <h3 className="font-semibold text-sm mb-3" style={{ color: "var(--text-secondary)" }}>📋 模型假設說明</h3>
-                    <ul className="space-y-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
-                      <li>• <b>核心公平假設</b>：兩者每月拿出口袋的現金總額完全相同，較便宜的一方將每月盈餘全額投入市場。</li>
-                      <li>• 首月兩方案的起跑淨資產完全相同（皆等於「初始總資金」）。</li>
-                      <li>• 租屋方案資產 100% 來自投資市值；買房方案 = 房屋市值 + 投資市值 - 剩餘房貸。</li>
-                      <li>• 為求單純化，未計入交易成本落差（仲介費、土增稅、契稅等）。</li>
-                      <li>• 本比較僅供推演參考，不構成買賣建議。</li>
+                    <h3 className="font-semibold text-base mb-3" style={{ color: "var(--text-primary)" }}>📋 這個比較怎麼算</h3>
+                    <ul className="space-y-2 text-sm" style={{ color: "var(--text-secondary)" }}>
+                      <li>• <b style={{ color: "var(--text-primary)" }}>公平比較的前提</b>：兩種做法每個月從口袋拿出的錢一樣多。比較便宜的一方，把每月省下的錢全部拿去投資。</li>
+                      <li>• 第一個月，兩種做法的淨資產一樣，都等於「初始總資金」。</li>
+                      <li>• 租屋的資產全部是投資；買房的資產 = 房子市值 + 投資市值 − 還沒還的房貸。</li>
+                      <li>• 為了簡單，沒有算進買賣房子的費用（仲介費、土地增值稅、契稅等）。</li>
+                      <li>• 這個比較只是試算，不是買房或租屋的建議。</li>
                     </ul>
                   </div>
                 </>
               ) : activeTab === "mc" ? (
                 <>
                   {!mcResult ? (
-                    <div className="glass-card p-10 flex flex-col items-center justify-center text-center min-h-[400px]">
-                      <div className="text-6xl mb-4 opacity-50 animate-float">🎲</div>
-                      <h3 className="text-xl font-bold mb-2">準備好進行真實世界壓力測試了嗎？</h3>
-                      <p className="text-sm max-w-md mx-auto" style={{ color: "var(--text-secondary)" }}>
-                        真實市場不會永遠每年穩定成長。蒙地卡羅演算法將根據波動率與基礎參數，直接在你的瀏覽器裡模擬 1,000 種不同的經濟走勢，統整出你的財富生存機率。
+                    <div className="glass-card p-6 sm:p-10 flex flex-col items-center justify-center text-center min-h-[400px]">
+                      <div className="text-6xl mb-4 animate-float" aria-hidden="true">🎲</div>
+                      <h3 className="text-xl font-bold mb-3">看看 1,000 種不同的未來</h3>
+                      <p className="text-base max-w-md mx-auto" style={{ color: "var(--text-secondary)" }}>
+                        市場有好年也有壞年，不會每年都一樣。這裡一次試算 1,000 種可能的未來（蒙地卡羅模擬），看看有幾種情況錢夠用。全部在你的瀏覽器裡算，資料不會上傳。
                       </p>
                       <button
+                        type="button"
                         onClick={runMonteCarlo}
                         disabled={isLoadingMC}
-                        className="mt-6 px-6 py-2 rounded-full font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2"
-                        style={{ background: "var(--accent-primary-dim)", color: "var(--accent-primary)", "--tw-ring-color": "var(--accent-primary)" } as React.CSSProperties}
+                        aria-busy={isLoadingMC}
+                        className="mt-6 min-h-11 px-6 py-2 rounded-full font-semibold cursor-pointer disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2"
+                        style={{ background: "var(--accent-primary-dim)", color: "var(--accent-primary)", border: "1px solid var(--border-accent)", "--tw-ring-color": "var(--accent-primary)" } as React.CSSProperties}
                       >
-                        {isLoadingMC ? "模擬中…" : "🚀 立即開始模擬"}
+                        {isLoadingMC ? "正在試算 1,000 種未來…" : `🚀 ${MC_RUN_BUTTON_LABEL}`}
                       </button>
                       {mcError && (
                         <div role="alert" className="mt-4 px-4 py-2.5 rounded-lg text-sm" style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", color: "#f87171" }}>
@@ -745,13 +773,15 @@ function SimulatorContent() {
                     <div className="space-y-6">
                       {isMcStale && (
                         <div role="status" className="px-4 py-2.5 rounded-lg text-sm flex flex-wrap items-center justify-between gap-3" style={{ background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.3)", color: "#fbbf24" }}>
-                          <span>⚠️ 參數已變更，以下結果是用舊參數算出來的。</span>
+                          <span>⚠️ 數字改過了，下面的結果還是用舊的數字算的。</span>
                           <button
+                            type="button"
                             onClick={runMonteCarlo}
                             disabled={isLoadingMC}
-                            className="shrink-0 font-semibold underline underline-offset-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+                            aria-busy={isLoadingMC}
+                            className="shrink-0 min-h-11 px-2 font-semibold underline underline-offset-2 cursor-pointer disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
                           >
-                            {isLoadingMC ? "重新模擬中…" : "重新執行模擬"}
+                            {isLoadingMC ? "正在重新試算…" : "用新的數字重算"}
                           </button>
                         </div>
                       )}
@@ -760,43 +790,71 @@ function SimulatorContent() {
                           ⚠️ {mcError}
                         </div>
                       )}
+                      {/* 一句白話先講結論（易讀標準 §3：先講結論，數字旁附白話解讀） */}
+                      {mcSummary && (
+                        <div className="glass-card p-5 sm:p-6" style={{ borderColor: "var(--border-accent)" }}>
+                          <p className="text-sm font-medium mb-2" style={{ color: "var(--text-secondary)" }}>這次試算的結果</p>
+                          <p className="text-xl sm:text-2xl font-bold leading-snug" style={{ color: "var(--text-primary)" }}>
+                            {mcSummary.headline}
+                          </p>
+                          <p className="text-base mt-2" style={{ color: "var(--text-secondary)" }}>{mcSummary.detail}</p>
+                        </div>
+                      )}
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <div className="glass-card p-5 relative overflow-hidden flex flex-col justify-center">
-                          <div className={`absolute top-0 right-0 w-24 h-24 blur-3xl opacity-20 ${mcResult.successRate > 90 ? 'bg-green-500' : mcResult.successRate > 70 ? 'bg-yellow-500' : 'bg-red-500'}`} />
-                          <p className="text-sm font-medium mb-1" style={{ color: "var(--text-secondary)" }}>財務安全大動脈 (成功率)</p>
-                          <p className="text-4xl font-bold" style={{ color: mcResult.successRate > 90 ? 'var(--accent-success)' : mcResult.successRate > 70 ? '#f59e0b' : '#ef4444' }}>
+                        <div className="glass-card p-5 relative overflow-hidden flex flex-col">
+                          <div aria-hidden="true" className={`absolute top-0 right-0 w-24 h-24 blur-3xl opacity-20 ${mcResult.successRate > 90 ? 'bg-green-500' : mcResult.successRate > 70 ? 'bg-yellow-500' : 'bg-red-500'}`} />
+                          <div className="relative flex flex-wrap items-center gap-x-1">
+                            <p className="text-sm font-medium" style={{ color: "var(--text-secondary)" }}>錢夠用到最後的機率</p>
+                            <ExplainToggle term="錢夠用到最後的機率">
+                              1,000 種情況裡，錢一直沒有用完的占幾成。也叫「成功率」。100% 減掉它，就是錢提早用完的機率。
+                            </ExplainToggle>
+                          </div>
+                          <p className="relative text-4xl font-bold" style={{ color: mcResult.successRate > 90 ? 'var(--accent-success)' : mcResult.successRate > 70 ? 'var(--accent-warning)' : '#f87171' }}>
                             {mcResult.successRate}%
                           </p>
-                          <p className="text-xs mt-2" style={{ color: "var(--text-muted)" }}>
-                            {mcResult.successRate > 90 ? "安全" : mcResult.successRate > 70 ? "需留意" : "高風險"} · 1,000 次模擬中未破產機率
+                          <p className="relative text-sm mt-2" style={{ color: "var(--text-secondary)" }}>
+                            {mcResult.successRate > 90 ? "很穩" : mcResult.successRate > 70 ? "要留意" : "風險高"} · 錢提早用完的機率 {Math.round((100 - mcResult.successRate) * 100) / 100}%
                           </p>
                         </div>
-                        <div className="glass-card p-5 flex flex-col justify-center">
-                          <p className="text-sm font-medium mb-1" style={{ color: "var(--text-secondary)" }}>中位數淨資產 (P50)</p>
+                        <div className="glass-card p-5 flex flex-col">
+                          <div className="flex flex-wrap items-center gap-x-1">
+                            <p className="text-sm font-medium" style={{ color: "var(--text-secondary)" }}>一般情況</p>
+                            <ExplainToggle term="一般情況">
+                              把 1,000 種結果由少到多排好，正中間那一個（中位數，P50）。一半的情況比它好，一半比它差。
+                            </ExplainToggle>
+                          </div>
                           <p className="text-3xl font-bold" style={{ color: "var(--text-primary)" }}>{formatTWD(mcResult.medianEndingWealth)}</p>
-                          <p className="text-xs mt-2" style={{ color: "var(--text-muted)" }}>第 {basicParams.investmentYears} 年有 50% 機率高於此值</p>
+                          <p className="text-sm mt-2" style={{ color: "var(--text-secondary)" }}>第 {mcLast?.year ?? basicParams.investmentYears} 年的帳面淨資產</p>
                         </div>
-                        <div className="glass-card p-5 flex flex-col justify-center">
-                          <p className="text-sm font-medium mb-1" style={{ color: "var(--text-secondary)" }}>極端慘況底線 (P10)</p>
+                        <div className="glass-card p-5 flex flex-col">
+                          <div className="flex flex-wrap items-center gap-x-1">
+                            <p className="text-sm font-medium" style={{ color: "var(--text-secondary)" }}>運氣差時</p>
+                            <ExplainToggle term="運氣差時">
+                              1,000 種結果裡最差的一成（P10）。大約只有 100 種情況比這個數字還差，例如連續下跌又遇到突發大跌。
+                            </ExplainToggle>
+                          </div>
                           <p className="text-3xl font-bold text-red-400">
-                            {formatTWD(mcResult.percentilePaths[mcResult.percentilePaths.length - 1].p10)}
+                            {formatTWD(mcLast?.p10 ?? 0)}
                           </p>
-                          <p className="text-xs mt-2" style={{ color: "var(--text-muted)" }}>連跌加上黑天鵝的最差 10% 運氣</p>
+                          <p className="text-sm mt-2" style={{ color: "var(--text-secondary)" }}>最差一成的情況，第 {mcLast?.year ?? basicParams.investmentYears} 年</p>
                         </div>
                       </div>
                       <div className="glass-card p-5">
-                        <h3 className="font-semibold text-base mb-4" style={{ color: "var(--text-secondary)" }}>1,000 次平行宇宙扇形軌跡 (Fan Chart)</h3>
+                        <h3 className="font-semibold text-base mb-1" style={{ color: "var(--text-primary)" }}>1,000 種未來的資產走勢</h3>
+                        <p className="text-sm mb-4" style={{ color: "var(--text-secondary)" }}>
+                          中間的線是一般情況。深色帶是中間一半的情況，淺色帶是運氣差到運氣好（中間八成）。
+                        </p>
                         <FanChart data={mcResult.percentilePaths} />
                       </div>
                       <div className="glass-card p-5">
-                        <h3 className="font-semibold text-sm mb-3" style={{ color: "var(--text-secondary)" }}>📋 模型假設說明</h3>
-                        <ul className="space-y-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
-                          <li>• 每次執行固定模擬 1,000 條路徑：每年抽一個年報酬（對數常態分佈，期望值 = 年化報酬率、標準差 = 波動率），再換成月利率逐月結算投入、支出與貸款本息。</li>
-                          <li>• <b>破產定義</b>：投資帳戶在任一年底歸零、無法再支付支出或貸款。成功率 = 未破產路徑的比例；財富累積期若每月投入大於支出，破產機率必為 0。</li>
-                          <li>• 圖表與中位數顯示的是<b>名目淨資產</b>（已扣除尚未還清的貸款，未折算通膨），與複利試算的「真實淨資產」基準不同。</li>
-                          <li>• 退休提領金額每年依通膨率成長並乘上人生路徑的家庭開支乘數；每月投入依年調薪幅度成長。</li>
-                          <li>• 歷史災難劇本會讓該年所有路徑同步下跌指定幅度；跳躍擴散則是每年以設定機率額外承受一次崩盤；動態提領在前一年報酬為負時按比例縮減當年生活費。</li>
-                          <li>• 理專模式的摩擦損耗會從年化報酬率扣除、保費逐月扣款；<b>未納入</b>人生重大事件。</li>
+                        <h3 className="font-semibold text-base mb-3" style={{ color: "var(--text-primary)" }}>📋 這個試算怎麼算</h3>
+                        <ul className="space-y-2 text-sm" style={{ color: "var(--text-secondary)" }}>
+                          <li>• 每次固定試算 1,000 種情況。每一年隨機抽一個報酬率（對數常態分配），平均等於你設定的年化報酬率。好壞差多少，由「每年漲跌幅度」決定，單年最多跌 100%。再換成每個月，結算投入、花費和貸款。</li>
+                          <li>• <b style={{ color: "var(--text-primary)" }}>「錢提早用完」</b>是指投資帳戶在某一年年底歸零，付不出生活費或貸款。「錢夠用到最後的機率」就是沒有發生這件事的比例。工作存錢期如果每月投入比扣款多，錢不會提早用完。</li>
+                          <li>• 圖表和「一般情況」顯示的是<b style={{ color: "var(--text-primary)" }}>帳面淨資產</b>：已扣掉還沒還的貸款，但沒有扣通膨。這和「{TAB_LABELS.basic}」裡「換算成今天的購買力」那條線不一樣。</li>
+                          <li>• 退休後每月的花費，每年跟著通膨增加，也會乘上「家庭人數變化」的生活費倍數。每月投入每年依調薪幅度增加。</li>
+                          <li>• 歷史大股災：那一年所有情況都跌同樣的幅度。每年突發大跌：每一年都有你設定的機率突然大跌，但遇到歷史大股災的那一年只算歷史跌幅。股災時自動省錢：前一年下跌時，這一年的生活費照比例少花。</li>
+                          <li>• 「進階：手續費與保險」裡的費用會從年化報酬率扣掉，保費每月扣款。這裡<b style={{ color: "var(--text-primary)" }}>沒有</b>算進「人生大事」。</li>
                         </ul>
                       </div>
                     </div>

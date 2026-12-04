@@ -40,10 +40,10 @@ export default function GoalComparisonChart({
   if (!data || data.length === 0) return null;
 
   const last = data[data.length - 1];
-  const summary = `目標回推對比：第 ${last.year} 年照目前步調可達 ${formatTWD(last.current)}，達成目標所需步調為 ${formatTWD(last.required)}，目標 ${formatTWD(targetAssets)}`;
+  const summary = `目標回推對比：第 ${last.year} 年照目前步調可達 ${formatTWD(last.current)}，照要達成目標的步調為 ${formatTWD(last.required)}，目標 ${formatTWD(targetAssets)}`;
 
   return (
-    <div className="h-[300px] w-full" role="img" aria-label={summary}>
+    <div className="h-[340px] w-full" role="img" aria-label={summary}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart
           data={formattedData}
@@ -75,10 +75,12 @@ export default function GoalComparisonChart({
             }}
             itemStyle={{ color: "var(--text-primary)" }}
             labelFormatter={(label) => `第 ${label} 年`}
+            // 第二個參數是顯示名稱，要用第三個參數 item.dataKey 判斷（見 ProjectionChart 的說明）
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            formatter={(value: any, name: any) => {
-              if (name === "displayCurrent") return [formatTWD(Number(value) * 10000), "照目前步調"];
-              if (name === "displayRequired") return [formatTWD(Number(value) * 10000), "達成目標所需步調"];
+            formatter={(value: any, name: any, item: any) => {
+              const key = item?.dataKey;
+              if (key === "displayCurrent") return [formatTWD(Number(value) * 10000), "照目前步調"];
+              if (key === "displayRequired") return [formatTWD(Number(value) * 10000), "要達成目標的步調"];
               return [value, name];
             }}
           />
@@ -86,9 +88,9 @@ export default function GoalComparisonChart({
             y={displayTarget}
             stroke="var(--accent-secondary)"
             strokeDasharray="3 3"
-            label={{ position: "insideTopLeft", value: `🎯 目標 ${displayTarget} 萬`, fill: "var(--accent-secondary)", fontSize: 12 }}
+            label={{ position: "insideTopLeft", value: `🎯 目標 ${displayTarget} 萬`, fill: "var(--accent-secondary)", fontSize: 14 }}
           />
-          <Legend verticalAlign="bottom" height={36} />
+          <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 15, lineHeight: 1.6, paddingTop: 8 }} />
           <Line
             type="monotone"
             dataKey="displayCurrent"
@@ -101,7 +103,7 @@ export default function GoalComparisonChart({
           <Line
             type="monotone"
             dataKey="displayRequired"
-            name="達成目標所需步調"
+            name="要達成目標的步調"
             stroke="var(--accent-primary)"
             strokeWidth={3}
             dot={false}

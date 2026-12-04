@@ -31,7 +31,7 @@ export default function HousingTab({
     <>
       <SectionHeader
         icon="🏠"
-        title="全局資金與時程"
+        title="資金與比較年數"
         colorHex="var(--accent-secondary)"
         bgColorHex="var(--accent-secondary-dim)"
       />
@@ -44,7 +44,7 @@ export default function HousingTab({
         max={150000000}
         step={500000}
         unit="元"
-        hint="租屋全數投資；買房先付頭期，剩餘投資。"
+        hint="租屋：全部拿去投資。買房：先付頭期款，剩下的拿去投資。"
       />
       <SliderInput
         id="yearsToCompare"
@@ -65,10 +65,10 @@ export default function HousingTab({
         max={15}
         step={0.5}
         unit="%"
-        hint="未動用資金與每月結餘投入市場的預期報酬率"
+        hint="沒用到的錢和每月省下的錢，拿去投資的預期報酬率。"
       />
 
-      <SubSectionHeader title="買房專屬參數" colorHex="var(--accent-secondary)" />
+      <SubSectionHeader title="買房的設定" colorHex="var(--accent-secondary)" />
       <SliderInput
         id="housePrice"
         label="預計購買總價"
@@ -119,29 +119,29 @@ export default function HousingTab({
         max={Math.min(10, housingParams.loanYears - 5)}
         step={1}
         unit="年"
-        hint="寬限期內只還利息，不還本金。期滿後由賸餘年限等額本息攤還。"
+        hint="寬限期內只付利息、不還本金。期滿後，用剩下的年數每月固定還本金加利息。"
       />
 
       {graceYears > 0 ? (
         <InfoBox colorHex="#8b5cf6" dashed>
-          <div className="text-xs space-y-1.5" style={{ color: "var(--text-secondary)" }}>
-            <p className="font-semibold flex justify-between items-center text-violet-400">
-              <span>💡 房貸寬限期試算</span>
+          <div className="text-sm space-y-1.5" style={{ color: "var(--text-secondary)" }}>
+            <p className="font-semibold text-violet-300">
+              💡 有寬限期時，每月要付
             </p>
-            <p className="flex justify-between items-center">
-              <span>第 1 ~ {graceYears} 年每月付息：</span>
-              <span className="font-bold text-sm text-slate-100">{formatNumber(monthlyInterestOnly)} 元</span>
+            <p className="flex flex-wrap justify-between items-center gap-x-2">
+              <span>第 1～{graceYears} 年，只付利息：</span>
+              <span className="font-bold text-base text-slate-100">{formatNumber(monthlyInterestOnly)} 元</span>
             </p>
-            <p className="flex justify-between items-center">
-              <span>第 {graceYears + 1} 年起每月本息攤還：</span>
-              <span className="font-bold text-sm text-slate-100">{formatNumber(monthlyMortgageAfterGrace)} 元</span>
+            <p className="flex flex-wrap justify-between items-center gap-x-2">
+              <span>第 {graceYears + 1} 年起，本金加利息：</span>
+              <span className="font-bold text-base text-slate-100">{formatNumber(monthlyMortgageAfterGrace)} 元</span>
             </p>
           </div>
         </InfoBox>
       ) : (
         <InfoBox colorHex="#8b5cf6" dashed>
-          <p className="text-sm font-medium flex justify-between items-center" style={{ color: "var(--accent-secondary)" }}>
-            <span>💡 每月房貸本息攤還試算</span>
+          <p className="text-sm font-medium flex flex-wrap justify-between items-center gap-x-2" style={{ color: "var(--accent-secondary)" }}>
+            <span>💡 每月房貸（本金加利息）</span>
             <span className="text-base font-bold">{formatNumber(computedMortgage)} 元</span>
           </p>
         </InfoBox>
@@ -156,7 +156,7 @@ export default function HousingTab({
         max={10}
         step={0.5}
         unit="%"
-        hint="保守預估 2~3%"
+        hint="保守一點的估法大約 2%～3%。"
       />
       <SliderInput
         id="maintenanceRate"
@@ -167,10 +167,10 @@ export default function HousingTab({
         max={3}
         step={0.1}
         unit="%"
-        hint="抓房價 0.5~1% 作為稅金與修繕基金"
+        hint="大約房價的 0.5%～1%，用來繳房屋稅、地價稅和修繕。"
       />
 
-      <SubSectionHeader title="租屋專屬參數" colorHex="var(--accent-primary)" />
+      <SubSectionHeader title="租屋的設定" colorHex="var(--accent-primary)" />
       <SliderInput
         id="monthlyRent"
         label="預計月租金"
