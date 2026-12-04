@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { START_BUTTON_LABEL } from "@/lib/labels";
 
 export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -10,7 +11,7 @@ export default function Navbar() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
-          <Link href="/" className="flex items-center gap-2 group">
+          <Link href="/" className="flex items-center gap-2 min-h-11 group" aria-label="LifeScope 首頁">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center text-lg" style={{ background: "var(--gradient-button)" }}>
               <span className="font-bold" style={{ color: "var(--bg-primary)" }}>L</span>
             </div>
@@ -25,15 +26,16 @@ export default function Navbar() {
 
           {/* CTA */}
           <div className="hidden md:flex items-center gap-3">
-            <Link href="/simulator" className="btn-accent text-sm !py-2 !px-5 inline-block">
-              開始沙盤推演
+            <Link href="/simulator" className="btn-accent text-base min-h-11 !py-2 !px-5 inline-flex items-center">
+              {START_BUTTON_LABEL}
             </Link>
           </div>
 
           {/* Mobile hamburger */}
           <button
             id="mobile-menu-toggle"
-            className="md:hidden p-2 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            type="button"
+            className="md:hidden w-11 h-11 flex items-center justify-center rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             style={{ color: "var(--text-secondary)" }}
             onClick={() => setMobileOpen(!mobileOpen)}
             aria-label={mobileOpen ? "關閉選單" : "開啟選單"}
@@ -55,8 +57,8 @@ export default function Navbar() {
         <div className="md:hidden border-t" style={{ background: "var(--bg-secondary)", borderColor: "var(--border-subtle)" }}>
           <div className="px-4 py-3 space-y-1">
             <div className="pt-2">
-              <Link href="/simulator" onClick={() => setMobileOpen(false)} className="btn-accent text-sm !py-2 block text-center">
-                開始沙盤推演
+              <Link href="/simulator" onClick={() => setMobileOpen(false)} className="btn-accent text-base min-h-11 !py-2.5 block text-center">
+                {START_BUTTON_LABEL}
               </Link>
             </div>
           </div>

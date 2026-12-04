@@ -10,6 +10,11 @@ import {
   InfoBox,
 } from "./SimulatorInputs";
 import LeverageBlock from "./LeverageBlock";
+import { BASIC_PANEL_LABEL } from "@/lib/labels";
+
+// 事件表單的小標籤（第、年、每年金額…）：≥ 15px、顏色用 --text-secondary（易讀標準：不用 opacity 淡化文字）
+const fieldLabelClass = "text-xs shrink-0";
+const fieldLabelStyle = { color: "var(--text-secondary)" } as const;
 
 interface BasicTabProps {
   basicParams: BasicParams;
@@ -30,7 +35,7 @@ export default function BasicTab({
     <>
       <SectionHeader
         icon="⚙"
-        title="現況與收支設定"
+        title={BASIC_PANEL_LABEL}
         colorHex="var(--accent-primary)"
         bgColorHex="var(--accent-primary-dim)"
       />
@@ -73,9 +78,9 @@ export default function BasicTab({
         computedMonthlyLoan={computedMonthlyLoan}
       />
 
-      {/* 🏦 理專進階實務建議設定 */}
+      {/* 進階：手續費與保險（state 名稱沿用 isBankerEnabled，避免舊劇本存檔讀不回來） */}
       <SubSectionHeader
-        title="🏦 理專進階實務建議設定"
+        title="🏦 進階：手續費與保險"
         colorHex="var(--accent-warning)"
         checked={basicParams.isBankerEnabled || false}
         onChange={(v) => updateBasic("isBankerEnabled", v)}
@@ -86,17 +91,17 @@ export default function BasicTab({
         <InfoBox colorHex="var(--accent-warning)" dashed>
           <SliderInput
             id="frictionRate"
-            label="交易與稅務摩擦損耗"
+            label="每年手續費、管理費與稅金"
             value={basicParams.frictionRate || 0}
             onChange={(v) => updateBasic("frictionRate", v)}
             min={0}
             max={3}
             step={0.1}
             unit="%"
-            hint="模擬交易手續費、ETF 內扣管理費與稅務拖累。台灣指數化投資建議設為 0.3% ~ 0.5%。"
+            hint="買賣手續費、基金內扣的管理費和稅金，每年會吃掉一點報酬。指數化投資大約 0.3%～0.5%。"
           />
-          
-          <label className="flex items-center justify-between py-2 border-t border-dashed border-amber-500/10 cursor-pointer">
+
+          <label className="flex items-center justify-between gap-3 min-h-11 py-2 border-t border-dashed border-amber-500/10 cursor-pointer">
             <input
               type="checkbox"
               className="sr-only peer"
@@ -104,8 +109,8 @@ export default function BasicTab({
               onChange={(e) => updateBasic("isInsuranceEnabled", e.target.checked)}
             />
             <div>
-              <p className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>配置風險防禦保險 (Insurance Overlay)</p>
-              <p className="text-[10px] opacity-70" style={{ color: "var(--text-muted)" }}>規避人生中斷型財務黑天鵝事件的威脅</p>
+              <p className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>加入保險保障</p>
+              <p className="text-sm" style={{ color: "var(--text-secondary)" }}>降低生病、失業等收入中斷的衝擊</p>
             </div>
             <ToggleTrack colorClass="peer-checked:bg-emerald-500" />
           </label>
@@ -113,21 +118,21 @@ export default function BasicTab({
           {basicParams.isInsuranceEnabled && (
             <SliderInput
               id="insurancePremium"
-              label="每月壽險/醫療險保費"
+              label="每月壽險、醫療險保費"
               value={basicParams.insurancePremium || 1500}
               onChange={(v) => updateBasic("insurancePremium", v)}
               min={0}
               max={20000}
               step={500}
               unit="元"
-              hint="保費將作為必需支出按月自現金流扣除，但在遭遇「保險理賠範圍」的意外中斷事件時可獲得全額理賠。"
+              hint="保費每個月從投入的錢扣掉。遇到勾了「保險會理賠」的收入中斷事件，那段期間的損失由保險全額補回。"
             />
           )}
         </InfoBox>
       )}
 
       <SubSectionHeader
-        title="🌟 人生重大事件 (Life Events)"
+        title="🌟 人生大事（買車、生病等）"
         colorHex="#ec4899"
         checked={basicParams.isEventsEnabled || false}
         onChange={(v) => updateBasic("isEventsEnabled", v)}
@@ -145,15 +150,16 @@ export default function BasicTab({
                 ];
                 updateBasic("customEvents", newEvents);
               }}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-white/10 border border-pink-500/30 hover:border-pink-500 transition-colors text-pink-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+              type="button"
+              className="min-h-11 px-4 rounded-lg text-sm font-semibold hover:bg-white/10 border border-pink-500/40 hover:border-pink-500 transition-colors text-pink-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
             >
               ＋ 新增事件
             </button>
           </div>
 
           {(basicParams.customEvents || []).length === 0 ? (
-            <p className="text-xs text-center text-pink-400/70 py-4">
-              尚未新增事件。可加入一次性收支或多期意外中斷事件。
+            <p className="text-sm text-center py-4" style={{ color: "var(--text-secondary)" }}>
+              還沒有事件。可以加入一次性的收入或支出，或是好幾年的收入中斷。
             </p>
           ) : (
             <div className="space-y-4 mb-4">
@@ -163,7 +169,7 @@ export default function BasicTab({
                   id={`life-event-${ev.year}-${i}`}
                   className="flex flex-col gap-3 p-3 rounded-lg bg-black/20 border border-pink-500/20 transition-all duration-300"
                 >
-                  {/* 第一行: 項目名稱、年份、刪除按鈕 */}
+                  {/* 第一行: 項目名稱、刪除按鈕 */}
                   <div className="flex items-center gap-2">
                     <input
                       type="text"
@@ -174,41 +180,42 @@ export default function BasicTab({
                         newEvents[i].name = e.target.value;
                         updateBasic("customEvents", newEvents);
                       }}
-                      className="input-field !py-1 !px-2 text-xs flex-1 min-w-[80px]"
+                      className="input-field !py-1 !px-2 flex-1 min-w-0"
                       placeholder="事件名稱"
                     />
-                    <div className="flex items-center gap-1 shrink-0 w-24">
-                      <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>第</span>
-                      <input
-                        type="number"
-                        aria-label={`事件 ${i + 1} 發生年份`}
-                        value={ev.year}
-                        onChange={(e) => {
-                          const newEvents = [...(basicParams.customEvents || [])];
-                          newEvents[i].year = Math.max(1, Number(e.target.value));
-                          updateBasic("customEvents", newEvents);
-                        }}
-                        className="input-field !py-1 !px-2 text-xs text-center flex-1 min-w-0"
-                      />
-                      <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>年</span>
-                    </div>
                     <button
+                      type="button"
                       onClick={() => {
                         const newEvents = [...(basicParams.customEvents || [])];
                         newEvents.splice(i, 1);
                         updateBasic("customEvents", newEvents);
                       }}
                       aria-label={`刪除事件「${ev.name || `事件 ${i + 1}`}」`}
-                      className="relative w-6 h-6 flex items-center justify-center rounded-md hover:bg-red-500/20 text-red-500 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 before:content-[''] before:absolute before:-inset-2"
+                      className="w-11 h-11 flex items-center justify-center rounded-lg text-lg hover:bg-red-500/20 text-red-400 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                     >
                       ✕
                     </button>
                   </div>
 
-                  {/* 第二行: 金額、事件類型、中斷年期與保險勾選 */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex-1 min-w-[140px] flex items-center gap-1.5">
-                      <span className="text-[10px] shrink-0" style={{ color: "var(--text-muted)" }}>每年金額:</span>
+                  {/* 第二行: 年份、金額、事件類型、中斷年期與保險勾選 */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className={fieldLabelClass} style={fieldLabelStyle}>第</span>
+                      <input
+                        type="number"
+                        aria-label={`事件 ${i + 1} 發生在第幾年`}
+                        value={ev.year}
+                        onChange={(e) => {
+                          const newEvents = [...(basicParams.customEvents || [])];
+                          newEvents[i].year = Math.max(1, Number(e.target.value));
+                          updateBasic("customEvents", newEvents);
+                        }}
+                        className="input-field !w-20 !py-1 !px-2 text-center"
+                      />
+                      <span className={fieldLabelClass} style={fieldLabelStyle}>年</span>
+                    </div>
+                    <div className="flex-1 min-w-[180px] flex items-center gap-1.5">
+                      <span className={fieldLabelClass} style={fieldLabelStyle}>每年金額</span>
                       <input
                         type="number"
                         inputMode="numeric"
@@ -219,15 +226,15 @@ export default function BasicTab({
                           newEvents[i].amount = Number(e.target.value);
                           updateBasic("customEvents", newEvents);
                         }}
-                        className={`input-field !py-1 !px-2 text-xs text-right font-medium flex-1 ${
-                          ev.amount >= 0 ? "text-green-500" : "text-red-400"
+                        className={`input-field !py-1 !px-2 text-right font-medium flex-1 min-w-0 ${
+                          ev.amount >= 0 ? "text-green-400" : "text-red-400"
                         }`}
-                        placeholder="金額 (+/-)"
+                        placeholder="正數收入、負數支出"
                       />
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>類型:</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className={fieldLabelClass} style={fieldLabelStyle}>類型</span>
                       <select
                         aria-label={`事件 ${i + 1} 類型`}
                         value={ev.type || "one-time"}
@@ -244,34 +251,34 @@ export default function BasicTab({
                           }
                           updateBasic("customEvents", newEvents);
                         }}
-                        className="p-1 rounded text-xs border border-transparent outline-none cursor-pointer focus-visible:border-[var(--accent-primary)]"
-                        style={{ color: "var(--text-primary)", background: "var(--bg-secondary)" }}
+                        className="min-h-11 px-2 rounded-lg text-base border outline-none cursor-pointer focus-visible:border-[var(--accent-primary)]"
+                        style={{ color: "var(--text-primary)", background: "var(--bg-secondary)", borderColor: "var(--border-chip)" }}
                       >
-                        <option value="one-time">單次收支</option>
-                        <option value="interruption">意外中斷</option>
+                        <option value="one-time">一次性收支</option>
+                        <option value="interruption">收入中斷</option>
                       </select>
                     </div>
 
                     {(ev.type === "interruption") && (
-                      <div className="flex items-center gap-2 w-full mt-1.5 pt-1.5 border-t border-dashed border-pink-500/10 justify-between">
-                        <div className="flex items-center gap-1 w-24">
-                          <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>持續:</span>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 w-full pt-2 border-t border-dashed border-pink-500/20 justify-between">
+                        <div className="flex items-center gap-1.5">
+                          <span className={fieldLabelClass} style={fieldLabelStyle}>持續</span>
                           <input
                             type="number"
-                            aria-label={`事件 ${i + 1} 持續年數`}
+                            aria-label={`事件 ${i + 1} 持續幾年`}
                             value={ev.duration || 1}
                             onChange={(e) => {
                               const newEvents = [...(basicParams.customEvents || [])];
                               newEvents[i].duration = Math.max(1, Math.min(10, Number(e.target.value)));
                               updateBasic("customEvents", newEvents);
                             }}
-                            className="input-field !py-0.5 !px-1 text-[11px] text-center flex-1"
+                            className="input-field !w-16 !py-1 !px-1 text-center"
                             min={1}
                             max={10}
                           />
-                          <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>年</span>
+                          <span className={fieldLabelClass} style={fieldLabelStyle}>年</span>
                         </div>
-                        <label className="flex items-center gap-1 cursor-pointer">
+                        <label className="flex items-center gap-2 min-h-11 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={ev.isInsurable || false}
@@ -280,9 +287,9 @@ export default function BasicTab({
                               newEvents[i].isInsurable = e.target.checked;
                               updateBasic("customEvents", newEvents);
                             }}
-                            className="w-3.5 h-3.5 cursor-pointer accent-emerald-500"
+                            className="w-5 h-5 cursor-pointer accent-emerald-500"
                           />
-                          <span className="text-[10px] select-none text-emerald-500 font-semibold">屬保險理賠範圍</span>
+                          <span className="text-sm select-none text-emerald-400 font-semibold">保險會理賠</span>
                         </label>
                       </div>
                     )}
@@ -291,8 +298,8 @@ export default function BasicTab({
               ))}
             </div>
           )}
-          <p className="text-[11px] opacity-60 leading-relaxed mt-2" style={{ color: "var(--text-muted)" }}>
-            💡 正數代表一筆意外之財 (如遺產)，負數代表大筆支出 (如買車)。這將在該年直接加減您的淨資產與投入本金。
+          <p className="text-sm leading-relaxed mt-2" style={{ color: "var(--text-secondary)" }}>
+            💡 正數是多一筆錢（例如繼承），負數是大筆花費（例如買車）。會在那一年直接加減你的資產和投入本金。「收入中斷」會在持續的每一年都算一次。
           </p>
         </InfoBox>
       )}

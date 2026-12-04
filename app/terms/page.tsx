@@ -7,10 +7,10 @@ export default function TermsOfServicePage() {
       <Navbar />
       <main className="flex-1 pt-24 pb-12">
         <div className="max-w-3xl mx-auto px-4 sm:px-6">
-          <div className="glass-card p-8">
+          <div className="glass-card p-5 sm:p-8">
             <h1 className="text-2xl font-bold mb-6">服務條款 (Terms of Service)</h1>
             
-            <div className="space-y-6 text-sm" style={{ color: "var(--text-secondary)" }}>
+            <div className="space-y-6 text-base" style={{ color: "var(--text-secondary)" }}>
               <section>
                 <h2 className="text-lg font-semibold mb-2" style={{ color: "var(--text-primary)" }}>1. 服務聲明</h2>
                 <p className="leading-relaxed">
@@ -31,7 +31,7 @@ export default function TermsOfServicePage() {
               <section>
                 <h2 className="text-lg font-semibold mb-2" style={{ color: "var(--text-primary)" }}>3. 資料準確性</h2>
                 <p className="leading-relaxed">
-                  「複利試算」、「目標回推」、「蒙地卡羅壓測」與「租屋 vs 買房」等模型均存在簡化之假設條件（如：固定通膨率、以統計分佈近似市場報酬、忽略不預期支出、未計入房屋交易摩擦成本等），各分頁的「模型假設說明」有更詳細的描述。真實世界之財務狀況更為複雜，包含稅務變更、法規修改與突發事件，平台之結果無法涵蓋所有變數，請勿將本平台結果作為唯一決策依據。
+                  「複利試算」、「目標回推」、「1,000 種未來試算（蒙地卡羅模擬）」與「租屋或買房」等模型均存在簡化之假設條件（如：固定通膨率、以統計分佈近似市場報酬、忽略不預期支出、未計入房屋交易摩擦成本等），各分頁結果下方的說明（例如「這個試算怎麼算」）有更詳細的描述。真實世界之財務狀況更為複雜，包含稅務變更、法規修改與突發事件，平台之結果無法涵蓋所有變數，請勿將本平台結果作為唯一決策依據。
                 </p>
               </section>
               

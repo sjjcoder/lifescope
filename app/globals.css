@@ -11,7 +11,9 @@
   /* Accent - Vibrant Teal/Cyan */
   --accent-primary: #00D4AA;
   --accent-primary-dim: rgba(0, 212, 170, 0.15);
-  --accent-secondary: #3B82F6;
+  /* 調亮自 #3B82F6：原色當文字（圖例、標籤、說明）在卡片上只有 4.3~4.5:1，換成 #60A5FA 後 ≥ 6.5:1。
+     底色用的 -dim 維持原本的藍，不影響版面。 */
+  --accent-secondary: #60A5FA;
   --accent-secondary-dim: rgba(59, 130, 246, 0.15);
   --accent-warning: #F59E0B;
   --accent-danger: #EF4444;
@@ -25,8 +27,10 @@
   /* Text */
   --text-primary: #F1F5F9;
   --text-secondary: #94A3B8;
-  /* 調亮自 #64748B：原色在深色卡片背景上對比度僅 3.3~4.0:1，未達 WCAG AA 一般文字的 4.5:1 門檻 */
-  --text-muted: #7C8CA3;
+  /* 次要文字。#64748B → #7C8CA3 → #8695AB：前一版在卡片上剛好 4.5:1，放到琥珀／藍色淡底的提示框只剩 4.1~4.4:1。
+     這一版在全站所有實際底色上都 ≥ 4.6:1（卡片上 5.4:1），仍比 --text-secondary 暗一階，看得出層次。
+     易讀標準：不准用 opacity 把文字變淡，要淡就用這個顏色。 */
+  --text-muted: #8695AB;
   --text-accent: #00D4AA;
 
   /* Borders */
@@ -40,6 +44,14 @@
   --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.3);
   --shadow-glow: 0 0 30px rgba(0, 212, 170, 0.15);
   --shadow-button: 0 4px 15px rgba(0, 212, 170, 0.3);
+
+  /* 內文字級（Scope 易讀標準 v1）：手機 17px，平板以上 18px */
+  --fs-body: 1.0625rem;
+}
+@media (min-width: 640px) {
+  :root {
+    --fs-body: 1.125rem;
+  }
 }
 
 @theme inline {
@@ -49,6 +61,20 @@
   --font-cjk: "Noto Sans TC", "Noto Sans CJK TC", "PingFang TC", "Microsoft JhengHei", "微軟正黑體", "Heiti TC", sans-serif;
   --font-sans: var(--font-inter), var(--font-cjk), system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* 字級下限（Scope 易讀標準 v1）：Tailwind 預設的 text-xs 是 12px、text-sm 14px、text-base 16px，
+     全都低於「次要文字 ≥ 15px、內文 ≥ 18px（手機 17px）」。直接把整套字級往上墊，
+     以後誰寫了 text-xs 也不會再出現小於 15px 的字。不要在元件裡用 text-[10px] 這類任意值繞過。 */
+  --text-xs: 0.9375rem;      /* 15px：註腳、單位、次要說明的下限 */
+  --text-xs--line-height: 1.6;
+  --text-sm: 1rem;           /* 16px：說明文字、標籤 */
+  --text-sm--line-height: 1.6;
+  --text-base: var(--fs-body); /* 17px / 18px：內文 */
+  --text-base--line-height: 1.7;
+  --text-lg: 1.25rem;        /* 20px */
+  --text-lg--line-height: 1.6;
+  --text-xl: 1.375rem;       /* 22px */
+  --text-xl--line-height: 1.5;
 }
 
 * {
@@ -60,6 +86,8 @@ body {
   background: var(--bg-primary);
   color: var(--text-primary);
   font-family: var(--font-inter), var(--font-cjk), system-ui, sans-serif;
+  font-size: var(--fs-body);
+  line-height: 1.7;
   overflow-x: hidden;
 }
 
@@ -148,7 +176,9 @@ body {
   border-radius: 10px;
   padding: 10px 14px;
   color: var(--text-primary);
-  font-size: 15px;
+  /* ≥ 16px 才不會在 iOS 點進去時自動放大；高度至少 44px 方便手指點 */
+  font-size: 1.0625rem;
+  min-height: 2.75rem;
   transition: all 0.2s ease;
   width: 100%;
 }
@@ -163,10 +193,11 @@ input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 6px;
-  /* 視覺軌道維持 6px 細線，但用透明的上下 padding 把「點軌道跳值」的實際可點擊帶撐到接近 44px，
-     不改變版面看到的粗細 */
-  padding-block: 19px;
+  /* 視覺軌道維持 6px 細線（畫在 ::-webkit-slider-runnable-track / ::-moz-range-track），
+     元素本身 44px 高，整條都點得到。全站是 border-box，所以要直接設 height，不能只靠 padding
+     （之前 height: 6px + padding 19px 實際只有 38px）。 */
+  height: 2.75rem;
+  padding-block: calc((2.75rem - 6px) / 2);
   background: transparent;
   outline: none;
 }
@@ -221,6 +252,14 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   border: 1px solid var(--border-chip);
   color: var(--text-secondary);
 }
+/* 快捷按鈕共用尺寸：手指可點的高度 ≥ 44px、字 ≥ 15px */
+.chip-size {
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font-size: 0.9375rem;
+  display: inline-flex;
+  align-items: center;
+}
 .chip-button:hover {
   border-color: var(--accent-primary);
   color: var(--text-primary);
@@ -274,17 +313,23 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 .recharts-cartesian-grid-vertical line {
   stroke: var(--border-subtle) !important;
 }
+/* 圖表軸、標籤也是文字：≥ 14px（易讀標準：任何文字含圖表軸 ≥ 14px） */
 .recharts-text {
   fill: var(--text-muted) !important;
-  font-size: 12px !important;
+  font-size: 14px !important;
+}
+.recharts-legend-item-text {
+  font-size: 0.9375rem;
 }
 
 /* Tab styling */
 .tab-button {
-  padding: 10px 20px;
+  padding: 8px 14px;
+  min-height: 2.75rem;
   border-radius: 10px;
   font-weight: 500;
-  font-size: 14px;
+  font-size: 1.0625rem;
+  line-height: 1.4;
   transition: all 0.2s ease;
   cursor: pointer;
   border: 1px solid transparent;
