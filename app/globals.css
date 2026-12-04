@@ -315,8 +315,20 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 }
 /* 圖表軸、標籤也是文字：≥ 14px（易讀標準：任何文字含圖表軸 ≥ 14px） */
 .recharts-text {
-  fill: var(--text-muted) !important;
   font-size: 14px !important;
+}
+/* 只有座標軸刻度改成灰色。圖上的標籤（Recharts 的 Label 也帶 recharts-text）保留各自設定的顏色：
+   事件標籤畫在資產曲線下方的青綠漸層上，灰色在那裡不到 4.5:1，要用元件指定的 --text-primary。 */
+.recharts-cartesian-axis-tick-value {
+  fill: var(--text-muted) !important;
+}
+/* 圖上的標籤畫在最上層，底下可能是面積色塊或線（例如手機上「0 元：錢用完」會壓到扇形圖的起點）。
+   字外面描一圈卡片底色，不管底下畫了什麼，字和描邊之間的對比都和卡片上一樣。 */
+.recharts-label {
+  paint-order: stroke;
+  stroke: var(--bg-card);
+  stroke-width: 4px;
+  stroke-linejoin: round;
 }
 .recharts-legend-item-text {
   font-size: 0.9375rem;

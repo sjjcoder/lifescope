@@ -83,7 +83,8 @@ export default function FanChart({ data }: { data: PercentileData[] }) {
             }}
           />
           
-          <ReferenceLine y={0} stroke="#ef4444" strokeWidth={2} strokeDasharray="5 5" label={{ position: 'insideTopLeft', value: '0 元：錢用完', fill: '#f87171', fontSize: 14 }} />
+          {/* 標籤放在線的上方（insideBottomLeft），不會和下方 X 軸的「第 N 年」擠在一起 */}
+          <ReferenceLine y={0} stroke="#ef4444" strokeWidth={2} strokeDasharray="5 5" label={{ position: 'insideBottomLeft', value: '0 元：錢用完', fill: '#f87171', fontSize: 14 }} />
 
           {/* Outer Fan P10-P90：用次要色與內圈區分，避免兩層同色只差透明度難以辨認 */}
           <Area

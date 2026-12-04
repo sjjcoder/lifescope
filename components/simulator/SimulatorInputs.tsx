@@ -170,7 +170,8 @@ export function SliderInput({
     onChange(newVal);
   };
 
-  // − / + 按鈕：44×44px 的實際按鈕（易讀標準：可點的東西 ≥ 44px），放在滑桿兩側，和數字輸入框分開，間距 ≥ 8px
+  // − / + 按鈕：44×44px 的實際按鈕（易讀標準：可點的東西 ≥ 44px），放在滑桿兩側。
+  // 數字框在第一列右邊，正下方就是 + 按鈕和滑桿軌道（軌道整條可點），所以兩列之間留 8px（mb-2）。
   const stepButtonClass =
     "w-11 h-11 shrink-0 flex items-center justify-center rounded-lg border transition-all text-xl font-bold select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2";
   const stepButtonStyle = {
@@ -183,7 +184,7 @@ export function SliderInput({
   return (
     <div className="mb-6">
       {/* 第一列：名稱 + 數字輸入框；畫面窄時數字框自動換到下一行，不會擠出畫面 */}
-      <div className="flex flex-wrap justify-between items-center gap-x-3 gap-y-1 mb-1">
+      <div className="flex flex-wrap justify-between items-center gap-x-3 gap-y-2 mb-2">
         <label htmlFor={id} className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
           {label}
         </label>
@@ -304,7 +305,8 @@ export function CompactInput({
   const inputId = useId();
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-x-1 min-h-11 mb-1">
+      {/* 「？」按鈕（44px）就在輸入框正上方，兩者之間留 8px（mb-2），避免點錯 */}
+      <div className="flex flex-wrap items-center gap-x-1 min-h-11 mb-2">
         <label htmlFor={inputId} className="text-sm font-medium" style={{ color: "var(--text-secondary)" }}>{label}</label>
         {explain && <ExplainToggle term={label}>{explain}</ExplainToggle>}
       </div>

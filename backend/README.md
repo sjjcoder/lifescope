@@ -99,7 +99,8 @@ API Gateway 限速是第一道牆，Reserved concurrency 是**不可能被繞過
 
 ## 🎯 完工！
 回到你的 Lambda 介面或者 API Gateway 看，你會得到一串類似 `https://xxxxxxx.execute-api.ap-northeast-1.amazonaws.com/default/lifescope-monte-carlo` 的 API endpoint URL。
-> 請把這串 URL 填回前端的 `.env.local` 環境變數裡（`NEXT_PUBLIC_MC_API_URL`）！這樣前端就可以正式開始呼叫引擎做壓力測試了。
+> ~~請把這串 URL 填回前端的 `.env.local` 環境變數裡（`NEXT_PUBLIC_MC_API_URL`）！這樣前端就可以正式開始呼叫引擎做壓力測試了。~~
+> （舊版做法，網站已不再讀取這個變數；蒙地卡羅改在瀏覽器的 Web Worker 計算，見本文件開頭。）
 
 ---
 

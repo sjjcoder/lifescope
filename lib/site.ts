@@ -70,8 +70,9 @@ export const SITE = {
   // LifeScope 自己的正式網址(綁定自訂網域後改成新網域即可,全站 SEO/OG/schema 會一起更新)。
   url: "https://lifescope-three.vercel.app",
   title: "LifeScope — 人生財務沙盤推演平台",
+  // Google 搜尋結果與 LINE／Facebook 連結預覽都顯示這段，用白話寫（易讀標準 §3、§4 對照表）。
   description:
-    "免費、原始碼公開的台灣蒙地卡羅退休模擬器。用 1,000 次平行宇宙測試你的財務計畫成功率,壓力測試你的現金流極限。免註冊、手機可用、不提供投資建議。",
+    "免費、原始碼公開的台灣退休試算。一次試算 1,000 種未來（蒙地卡羅），看看錢夠不夠用。免註冊、資料不上傳、手機可用、不提供投資建議。",
   locale: "zh_TW",
 
   github: {
