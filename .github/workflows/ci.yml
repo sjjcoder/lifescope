@@ -1,0 +1,39 @@
+# 每次 push 與 PR 都跑：lint、型別檢查、單元測試、授權檢查、建置。
+# 只需要讀 repo，不需要任何金鑰或環境變數（蒙地卡羅在瀏覽器計算）。
+# 建置時 next/font 會下載 Inter 字型來自託管，所以 build 這一步需要連網（GitHub 的 runner 可以）。
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      # 用主版本標籤，尚未釘到 commit SHA（離線無法可靠查到對應的 SHA）。
+      # Dependabot 的 github-actions 更新會每月檢查這兩個 action。
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+      # .npmrc 已設 ignore-scripts，這裡再明寫一次：不執行任何相依套件的安裝腳本
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run check:licenses
+      - run: npm run build

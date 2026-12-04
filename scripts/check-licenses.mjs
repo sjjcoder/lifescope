@@ -1,0 +1,456 @@
+#!/usr/bin/env node
+// 授權政策檢查：逐一讀 node_modules 裡每個套件的 package.json，授權不在允許清單就失敗（exit 1）。
+// 執行：npm run check:licenses（CI 也會跑）。不需要安裝任何套件，只用 Node 內建模組。
+//
+// 政策來源：Scope 免費小工具的「授權與供應鏈政策」。
+// - 允許：下方 ALLOWED。SPDX 的 OR 只要有一個選項被允許就算通過；AND 要每一項都被允許。
+// - 有條件允許：下方 CONDITIONAL，每一項都寫明理由與條件，條件不成立就失敗。
+// - 其他（GPL、AGPL、SSPL、NC、授權不明或沒寫）一律失敗。
+//
+// 檢查範圍分兩段：
+// 1. 這台電腦上實際安裝的套件（含 @scope 套件與巢狀 node_modules），讀它們自己的 package.json。
+// 2. package-lock.json 裡有、但這台電腦沒裝的套件（其他作業系統才會裝的預編譯檔，例如 Linux 版的
+//    sharp 與 lightningcss），改讀 lockfile 記錄的 license 欄位。這樣在 Windows 跑的結果和 CI（Linux）一致。
+
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const ROOT = resolve(dirname(SCRIPT_PATH), "..");
+const NODE_MODULES = join(ROOT, "node_modules");
+const LOCKFILE = join(ROOT, "package-lock.json");
+
+// 允許的授權（SPDX 識別碼，比對時不分大小寫）。
+const ALLOWED = [
+  "MIT",
+  "ISC",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "Apache-2.0",
+  "0BSD",
+  "CC0-1.0",
+  "Unlicense",
+  "BlueOak-1.0.0",
+  "Python-2.0",
+  "PSF-2.0",
+  "MIT-CMU",
+  "HPND",
+];
+
+// 有條件允許：只有符合 match 的套件，才額外接受 extraLicenses 裡的授權。
+// devOnly：lockfile 必須標成 dev（只在開發／建置時安裝，正式環境 npm ci --omit=dev 不會裝）。
+// condition：額外的檢查，回傳 null 代表成立，回傳字串代表不成立的原因。
+const CONDITIONAL = [
+  {
+    label: "caniuse-lite",
+    match: (name) => name === "caniuse-lite",
+    extraLicenses: ["CC-BY-4.0"],
+    reason:
+      "瀏覽器支援度的資料表，不是程式碼。CC-BY-4.0 只要求標示出處，套件內已附授權全文。next 與 browserslist 在建置時用它判斷要支援哪些瀏覽器。",
+  },
+  {
+    label: "axe-core",
+    match: (name) => name === "axe-core",
+    extraLicenses: ["MPL-2.0"],
+    devOnly: true,
+    reason:
+      "eslint-plugin-jsx-a11y 用的無障礙檢查引擎，只在開發時跑 lint。未修改，不會打包進網站。",
+  },
+  {
+    label: "lightningcss*",
+    match: (name) => name === "lightningcss" || name.startsWith("lightningcss-"),
+    extraLicenses: ["MPL-2.0"],
+    devOnly: true,
+    reason:
+      "Tailwind CSS 建置時用的 CSS 轉換工具（含各平台預編譯檔）。未修改；網站只帶它產出的 CSS，不帶它的程式。",
+  },
+  {
+    label: "@img/sharp-*",
+    match: (name) => name.startsWith("@img/sharp-"),
+    extraLicenses: ["LGPL-3.0-or-later"],
+    condition: appDoesNotUseNextImage,
+    reason:
+      "sharp 的預編譯檔，其中 libvips 是 LGPL-3.0。它是 next 的選用相依，只有 next/image 的圖片最佳化會用到。" +
+      "本專案沒有用 next/image，也沒有直接引用 sharp（本腳本每次都會掃描原始碼確認）；OG 圖用的是 next/og，不經過 sharp。" +
+      "在 Vercel 建置時，Next.js 會把圖片最佳化程式與 sharp、libvips 排除在函式打包之外" +
+      "（node_modules/next/dist/build/collect-build-traces.js）。若改成自架（next start 或 standalone），要重新評估。",
+  },
+];
+
+// ---------------------------------------------------------------------------
+// SPDX 授權運算式：支援 OR、AND、WITH、括號，以及舊式的「+」（或更新版本）。
+// 解析失敗就視為授權不明。
+
+function tokenize(text) {
+  const tokens = [];
+  const re = /\s*(\(|\)|[^\s()]+)/g;
+  let m;
+  let consumed = 0;
+  while ((m = re.exec(text)) !== null) {
+    tokens.push(m[1]);
+    consumed = re.lastIndex;
+  }
+  if (text.slice(consumed).trim() !== "") throw new Error("無法解析");
+  return tokens;
+}
+
+function parseExpression(text) {
+  const tokens = tokenize(text);
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const isOp = (token, op) => typeof token === "string" && token.toUpperCase() === op;
+
+  function parseOr() {
+    const terms = [parseAnd()];
+    while (isOp(peek(), "OR")) {
+      pos += 1;
+      terms.push(parseAnd());
+    }
+    return terms.length === 1 ? terms[0] : { op: "OR", terms };
+  }
+  function parseAnd() {
+    const terms = [parseAtom()];
+    while (isOp(peek(), "AND")) {
+      pos += 1;
+      terms.push(parseAtom());
+    }
+    return terms.length === 1 ? terms[0] : { op: "AND", terms };
+  }
+  function parseAtom() {
+    const token = peek();
+    if (token === undefined) throw new Error("運算式不完整");
+    if (token === "(") {
+      pos += 1;
+      const inner = parseOr();
+      if (peek() !== ")") throw new Error("括號沒有關閉");
+      pos += 1;
+      return inner;
+    }
+    if (token === ")" || isOp(token, "AND") || isOp(token, "OR") || isOp(token, "WITH")) {
+      throw new Error(`這裡不該出現 ${token}`);
+    }
+    pos += 1;
+    // 例外條款（WITH）只會多給權利，不會多加限制，所以只看主授權。
+    if (isOp(peek(), "WITH")) {
+      pos += 1;
+      if (peek() === undefined || peek() === "(" || peek() === ")") throw new Error("WITH 後面缺少例外條款");
+      pos += 1;
+    }
+    return { id: token.replace(/\+$/, "") };
+  }
+
+  const tree = parseOr();
+  if (pos !== tokens.length) throw new Error("運算式有多餘的內容");
+  return tree;
+}
+
+function evaluate(tree, allowedLower) {
+  if (tree.id !== undefined) return allowedLower.has(tree.id.toLowerCase());
+  if (tree.op === "OR") return tree.terms.some((term) => evaluate(term, allowedLower));
+  return tree.terms.every((term) => evaluate(term, allowedLower));
+}
+
+function toLowerSet(list) {
+  return new Set(list.map((item) => item.toLowerCase()));
+}
+
+const ALLOWED_LOWER = toLowerSet(ALLOWED);
+
+/**
+ * @param {string} expression SPDX 授權運算式
+ * @param {string[]} [extra] 這個套件額外允許的授權（有條件允許用）
+ * @returns {boolean}
+ */
+export function isAllowed(expression, extra = []) {
+  try {
+    return evaluate(parseExpression(expression), extra.length === 0 ? ALLOWED_LOWER : toLowerSet([...ALLOWED, ...extra]));
+  } catch {
+    return false;
+  }
+}
+
+// package.json 的 license 欄位有幾種寫法：字串、舊式物件 { type }、舊式陣列 licenses。
+// 舊式陣列一般代表「任選其一」，所以用 OR 串起來。
+/**
+ * @param {{ license?: unknown, licenses?: unknown }} manifest package.json 或 lockfile 的一筆資料
+ * @returns {string} 授權運算式；沒寫就回傳空字串
+ */
+export function licenseOf(manifest) {
+  const pick = (value) => {
+    if (typeof value === "string") return value.trim();
+    if (value && typeof value === "object" && typeof value.type === "string") return value.type.trim();
+    return "";
+  };
+  const single = pick(manifest.license);
+  if (single !== "") return single;
+  if (Array.isArray(manifest.licenses)) {
+    const list = manifest.licenses.map(pick).filter((item) => item !== "");
+    if (list.length === 1) return list[0];
+    if (list.length > 1) return `(${list.join(" OR ")})`;
+  }
+  const legacy = pick(manifest.licenses);
+  return legacy;
+}
+
+// ---------------------------------------------------------------------------
+// 掃描原始碼：確認網站程式沒有引用 next/image、next/legacy/image 或 sharp。
+// 測試（tests/、*.test.*）與工具腳本（scripts/）不會隨網站送出，所以不掃。
+
+const SOURCE_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"]);
+const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "out", "build", "coverage", ".vercel"]);
+const SKIP_ROOT_DIRS = new Set(["tests", "scripts"]);
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
+export const IMAGE_IMPORT =
+  /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)["'](?:next\/(?:legacy\/)?image|sharp)(?:\/[^"']*)?["']/;
+
+let imageScanCache;
+
+function appDoesNotUseNextImage() {
+  if (imageScanCache !== undefined) return imageScanCache;
+  const hits = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name) || (dir === ROOT && SKIP_ROOT_DIRS.has(entry.name))) continue;
+        walk(join(dir, entry.name));
+        continue;
+      }
+      if (!entry.isFile() || TEST_FILE.test(entry.name)) continue;
+      const dot = entry.name.lastIndexOf(".");
+      if (dot < 0 || !SOURCE_EXTENSIONS.has(entry.name.slice(dot))) continue;
+      const file = join(dir, entry.name);
+      if (IMAGE_IMPORT.test(readFileSync(file, "utf8"))) hits.push(toPosix(relative(ROOT, file)));
+    }
+  };
+  walk(ROOT);
+  imageScanCache =
+    hits.length === 0
+      ? null
+      : `原始碼引用了 next/image 或 sharp（${hits.join("、")}），sharp 的 LGPL 部分可能會隨網站送出，需要重新評估。`;
+  return imageScanCache;
+}
+
+// ---------------------------------------------------------------------------
+// 掃描 node_modules。
+
+function toPosix(path) {
+  return path.split(sep).join("/");
+}
+
+function isDirectory(dirent, fullPath) {
+  if (dirent.isDirectory()) return true;
+  if (!dirent.isSymbolicLink()) return false;
+  try {
+    return statSync(fullPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function listPackageDirs(nodeModulesDir, seen, out) {
+  let entries;
+  try {
+    entries = readdirSync(nodeModulesDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    // .bin、.package-lock.json、.cache 之類不是套件
+    if (entry.name.startsWith(".")) continue;
+    const full = join(nodeModulesDir, entry.name);
+    if (!isDirectory(entry, full)) continue;
+    if (entry.name.startsWith("@")) {
+      for (const scoped of readdirSync(full, { withFileTypes: true })) {
+        if (scoped.name.startsWith(".")) continue;
+        const scopedFull = join(full, scoped.name);
+        if (isDirectory(scoped, scopedFull)) visitPackage(scopedFull, seen, out);
+      }
+    } else {
+      visitPackage(full, seen, out);
+    }
+  }
+}
+
+function visitPackage(packageDir, seen, out) {
+  let real;
+  try {
+    real = realpathSync(packageDir);
+  } catch {
+    real = packageDir;
+  }
+  if (seen.has(real)) return;
+  seen.add(real);
+  out.push(packageDir);
+  listPackageDirs(join(packageDir, "node_modules"), seen, out);
+}
+
+function readJson(file) {
+  return JSON.parse(readFileSync(file, "utf8"));
+}
+
+// lockfile 路徑「node_modules/a/node_modules/@b/c」→ 套件名稱「@b/c」
+function nameFromLockPath(lockPath) {
+  const marker = "node_modules/";
+  return lockPath.slice(lockPath.lastIndexOf(marker) + marker.length);
+}
+
+function main() {
+  if (!existsSync(NODE_MODULES)) {
+    console.error("找不到 node_modules。請先執行 npm ci --ignore-scripts 再檢查。");
+    process.exitCode = 1;
+    return;
+  }
+
+  let lockPackages = null;
+  if (existsSync(LOCKFILE)) {
+    lockPackages = readJson(LOCKFILE).packages ?? null;
+  }
+  if (lockPackages === null) {
+    console.warn("警告：讀不到 package-lock.json 的 packages 欄位，只檢查已安裝的套件，也無法確認「只在開發時用」的條件。");
+  }
+
+  /** @type {{ name: string, version: string, license: string, lockPath: string, source: string }[]} */
+  const records = [];
+
+  const packageDirs = [];
+  listPackageDirs(NODE_MODULES, new Set(), packageDirs);
+  const installedLockPaths = new Set();
+  for (const dir of packageDirs) {
+    const lockPath = toPosix(relative(ROOT, dir));
+    installedLockPaths.add(lockPath);
+    const manifestPath = join(dir, "package.json");
+    if (!existsSync(manifestPath)) {
+      records.push({ name: nameFromLockPath(lockPath), version: "?", license: "", lockPath, source: "已安裝（缺 package.json）" });
+      continue;
+    }
+    let manifest;
+    try {
+      manifest = readJson(manifestPath);
+    } catch {
+      records.push({ name: nameFromLockPath(lockPath), version: "?", license: "", lockPath, source: "已安裝（package.json 讀不懂）" });
+      continue;
+    }
+    records.push({
+      name: typeof manifest.name === "string" ? manifest.name : nameFromLockPath(lockPath),
+      version: typeof manifest.version === "string" ? manifest.version : "?",
+      license: licenseOf(manifest),
+      lockPath,
+      source: "已安裝",
+    });
+  }
+
+  let lockOnlyCount = 0;
+  if (lockPackages !== null) {
+    for (const [lockPath, entry] of Object.entries(lockPackages)) {
+      if (lockPath === "" || !lockPath.includes("node_modules/")) continue;
+      if (entry.link === true) continue; // 指向本機資料夾的連結，不是第三方套件
+      if (installedLockPaths.has(lockPath)) continue;
+      lockOnlyCount += 1;
+      records.push({
+        name: typeof entry.name === "string" ? entry.name : nameFromLockPath(lockPath),
+        version: typeof entry.version === "string" ? entry.version : "?",
+        license: licenseOf(entry),
+        lockPath,
+        source: "lockfile（這台電腦沒裝）",
+      });
+    }
+  }
+
+  const failures = [];
+  const conditionalHits = new Map(); // label → { rule, packages: Set }
+  const byLicense = new Map(); // license → { packages: Set, status }
+
+  for (const record of records) {
+    const id = `${record.name}@${record.version}`;
+    const shownLicense = record.license === "" ? "（沒寫授權）" : record.license;
+    let status;
+
+    if (record.license !== "" && isAllowed(record.license)) {
+      status = "允許";
+    } else {
+      const rule = record.license === "" ? undefined : CONDITIONAL.find((item) => item.match(record.name));
+      if (rule === undefined || !isAllowed(record.license, rule.extraLicenses)) {
+        status = "不允許";
+        failures.push(`${id}：${shownLicense}（${record.source}，${record.lockPath}）`);
+      } else {
+        const problems = [];
+        if (rule.devOnly) {
+          const entry = lockPackages?.[record.lockPath];
+          if (entry === undefined) problems.push("lockfile 沒有這個套件，無法確認只在開發時使用");
+          else if (entry.dev !== true) problems.push("lockfile 顯示它不是只在開發時使用（可能會進正式環境）");
+        }
+        if (rule.condition) {
+          const why = rule.condition();
+          if (why !== null) problems.push(why);
+        }
+        if (problems.length > 0) {
+          status = "條件不成立";
+          failures.push(`${id}：${shownLicense}（${record.source}）→ ${problems.join("；")}`);
+        } else {
+          status = "有條件允許";
+          if (!conditionalHits.has(rule.label)) conditionalHits.set(rule.label, { rule, packages: new Set() });
+          conditionalHits.get(rule.label).packages.add(`${id}（${record.license}）`);
+        }
+      }
+    }
+
+    const key = `${shownLicense}\u0000${status}`;
+    if (!byLicense.has(key)) byLicense.set(key, { license: shownLicense, status, packages: new Set() });
+    byLicense.get(key).packages.add(id);
+  }
+
+  // ---- 摘要表 ----
+  const rows = [...byLicense.values()].sort(
+    (a, b) => b.packages.size - a.packages.size || a.license.localeCompare(b.license),
+  );
+  // 中文字在終端機佔兩格，補白要照顯示寬度算才會對齊
+  const displayWidth = (text) => [...text].reduce((sum, char) => sum + (char.codePointAt(0) >= 0x2e80 ? 2 : 1), 0);
+  const padEnd = (text, width) => text + " ".repeat(Math.max(0, width - displayWidth(text)));
+  const width = Math.max(4, ...rows.map((row) => displayWidth(row.license)));
+  console.log("授權檢查摘要");
+  console.log(`已安裝套件 ${packageDirs.length} 個資料夾；lockfile 裡這台電腦沒裝的套件 ${lockOnlyCount} 個。`);
+  console.log("");
+  console.log(`${padEnd("授權", width)}  套件數  結果`);
+  console.log(`${"-".repeat(width)}  ${"-".repeat(6)}  ${"-".repeat(10)}`);
+  for (const row of rows) {
+    console.log(`${padEnd(row.license, width)}  ${String(row.packages.size).padStart(6)}  ${row.status}`);
+  }
+  console.log("（套件數以「名稱@版本」計，同一版本裝在多處只算一次。）");
+
+  if (conditionalHits.size > 0) {
+    console.log("");
+    console.log("有條件允許的套件與理由：");
+    for (const { rule, packages } of conditionalHits.values()) {
+      console.log(`- ${rule.label}：${rule.reason}`);
+      for (const pkg of [...packages].sort()) console.log(`    ${pkg}`);
+    }
+  }
+  const unusedRules = CONDITIONAL.filter((rule) => !conditionalHits.has(rule.label));
+  if (unusedRules.length > 0) {
+    console.log("");
+    console.log(`提醒：這些有條件允許的項目目前沒有用到，可考慮從清單移除：${unusedRules.map((rule) => rule.label).join("、")}`);
+  }
+
+  console.log("");
+  if (failures.length > 0) {
+    console.error(`不通過：${failures.length} 個套件的授權不符合政策。`);
+    for (const line of failures.sort()) console.error(`- ${line}`);
+    console.error("處理方式：換掉這個套件；或確認授權後，把它加進 scripts/check-licenses.mjs 的 CONDITIONAL 並寫明理由。");
+    process.exitCode = 1;
+  } else {
+    console.log("通過：所有套件的授權都符合政策。");
+  }
+}
+
+// 直接執行才跑檢查；被測試檔 import 時只提供上面 export 的函式。
+function isRunDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(SCRIPT_PATH);
+  } catch {
+    return false;
+  }
+}
+
+if (isRunDirectly()) main();
