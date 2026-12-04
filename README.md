@@ -1,11 +1,11 @@
 # LifeScope 動態理財與退休模擬平台 🎲
 
-**LifeScope** 是一個結合了現代前端技術與強大雲端量化運算引擎的「人生財務沙盤推演器」。
-有別於市面上傳統的固定複利計算機，本專案首創導入 **蒙地卡羅演算法 (Monte Carlo Simulation)**，能在毫秒之間跑完 1,000 次平行宇宙的股市波動與黑天鵝歷史災難壓力測試，幫助使用者看清「真實世界中破產的機率」。
+**LifeScope** 是一個完全在瀏覽器裡執行的「人生財務沙盤推演器」。
+有別於市面上傳統的固定複利計算機，本專案導入 **蒙地卡羅演算法 (Monte Carlo Simulation)**，一次試算 1,000 種股市波動與歷史大股災的情境，幫助使用者看清「錢提早用完的機率」。所有計算都在使用者自己的裝置上完成，財務資料不會上傳。
 
 > 💡 **Project Showcase / 火力展示專案**  
-> 本專案為開發者於業餘時間獨立思考、設計與建置的全端系統，旨在作為 **Next.js 前端框架** 與 **AWS Serverless 雲端運算架構** 的深度實作練習。
-> 本系統為 100% 免費、無營利、無商業化意圖之開源公益專案。
+> 本專案為開發者於業餘時間獨立思考、設計與建置，作為 **Next.js 前端框架** 與 **瀏覽器端運算（Web Worker）** 的實作練習。
+> 本系統 100% 免費、非營利、沒有商業化意圖。原始碼公開，採 [PolyForm Noncommercial](LICENSE) 授權（僅供非商業使用）。
 
 ---
 
@@ -23,14 +23,14 @@
 4. **🧬 人生路徑發展與經濟規模開支 (Life Path Stages)**
    - 劃分「年輕養成期」、「家庭壯年期」與「退休空巢期」三大人生階段。
    - 引進經濟學的**家庭規模開支遞減模型 (Family Multipliers)**，自動根據各階段家庭成員人數動態調整開支乘數，提供更貼近真實家庭生涯的現金流估算。
-5. **💼 理專進階實務建議設定 (Professional Advisory)**
+5. **💼 進階：手續費與保險 (Fees & Insurance)**
    - **摩擦損耗模型**：可設定 0.1% ~ 3% 的交易手續費、ETF 內扣費用及稅務摩擦，模擬真實投資組合的獲利折損。
    - **保險防禦機制 (Insurance Overlay)**：每月支付固定保費規避「人生中斷型財務黑天鵝事件」，大幅提升整體策略的穩健度。
 6. **🏠 買房 vs 租屋決策引擎 (Housing vs Renting)**
    - 房貸本息攤還精密計算，支援自訂房貸寬限期。
    - 交叉對比「租屋全數投資」與「買房繳房貸並持有房產」在不同比較年期下（支援 5 ~ 50 年）的淨資產黃金交叉點。
 7. **🎲 蒙地卡羅壓力測試 (Monte Carlo Stress Test)**
-   - **雲端高效運算**：後端搭載 Python `NumPy` 向量運算，單次點擊即時結算 1,000 種未來經濟環境隨機路徑。
+   - **瀏覽器端運算**：在 Web Worker 裡跑 1,000 條隨機路徑，計算時畫面不卡住，財務參數不離開使用者的裝置。
    - **Fan Chart (扇形信心區間圖)**：視覺化呈現 P10 到 P90 的財富區間。
    - **歷史災難與隨機崩盤 (Scenario Overlay & Jump Diffusion)**：獨家支援內建百年間的真實災難劇本（1929 經濟大蕭條、達康泡沫、2008 金融海嘯）與隨機跳躍擴散崩盤模型，可由使用者自由拖拉「劇本爆發時機」，徹底測試退休現金流的生存機率。
 
@@ -45,12 +45,12 @@
 * **State Management**: React Hooks (useState, useMemo, useCallback) + Client-side LocalStorage Persistence
 * **Hosting**: Vercel
 
-### Backend (Quantitative Compute Engine)
-* **Architecture**: Serverless Microservice
-* **Cloud Provider**: Amazon Web Services (AWS)
-* **Core Engine**: AWS Lambda (Python 3.12)
-* **API Gateway**: AWS API Gateway (REST HTTP API)
-* **Data Science**: `numpy` v2 (Matrix vectorization for extreme low-latency computations)
+### Monte Carlo Engine (In-Browser)
+* **Engine**: `lib/montecarlo.ts`（TypeScript，可指定亂數種子重現結果）
+* **Execution**: Web Worker（`lib/montecarlo.worker.ts`），不佔用畫面的主執行緒
+* **Return Math**: 年報酬換月報酬一律用 `annualToMonthlyRate()`（有效月利率 (1+r)^(1/12)−1）；貸款維持名目年利率 ÷ 12
+* **Tests**: `npm test`（Node 24 內建的 `node --test`），並與原本的 Python／NumPy 引擎對照（`scripts/mc_parity.py` 產生比對基準）
+* **Legacy**: 舊的 AWS Lambda 版本（`backend/monte_carlo`）網站已不再呼叫，暫時保留，確認新版穩定後再下線
 
 ---
 
@@ -58,27 +58,51 @@
 
 ```mermaid
 graph TB
-    subgraph "Frontend (Vercel Edge Network)"
+    subgraph "Vercel（只提供頁面與程式檔）"
+        Static[Next.js Build Output]
+    end
+
+    subgraph "使用者的瀏覽器"
         UI[Next.js Client Components]
-        State[React State & Hooks]
+        State[React State & localStorage]
+        Worker[Web Worker: lib/montecarlo.ts]
         Chart[Recharts Data Viz]
     end
 
-    subgraph "AWS Serverless Compute Engine"
-        API[Amazon API Gateway]
-        Lambda[AWS Lambda Function\nPython 3.12]
-        NumPy[NumPy Vectorized C-Engine]
-    end
-
-    UI -- HTTP POST JSON Payload --> API
-    API -- Trigger --> Lambda
-    Lambda -- 1. Parse Parameters --> NumPy
-    NumPy -- 2. Generate 1,000 GBM Paths & Overlays --> NumPy
-    NumPy -- 3. Calculate Percentiles (P10-P90) --> Lambda
-    Lambda -- 4. Return Statistical JSON --> API
-    API -- Response (~30ms) --> UI
-    UI -- Render FanChart --> Chart
+    Static -- 下載頁面與程式 --> UI
+    UI -- 1. postMessage 參數 --> Worker
+    Worker -- 2. 產生 1,000 條路徑與股災情境 --> Worker
+    Worker -- 3. 回傳百分位 P10–P90 與成功率 --> UI
+    UI -- 4. 畫出扇形圖 --> Chart
+    UI <--> State
 ```
+
+財務參數只在瀏覽器裡流動，不會送到任何伺服器。
+
+---
+
+## ▲ 部署到 Vercel
+
+網站是純前端，不需要後端或資料庫。
+
+1. 在 Vercel 按 **Add New → Project**，匯入這個 GitHub repo（`sjjcoder/lifescope`）。
+2. **Framework Preset** 選 Next.js（通常會自動偵測）。
+3. **Node.js Version**：到 Project Settings → Build and Deployment 選 **24.x**。Next.js 16 最低需要 Node 20.9；本機開發與測試用的是 Node 24。
+4. **Build Command** 維持預設的 `next build`（等同 `npm run build`），**Install Command** 也維持預設。`.npmrc` 已設定 `ignore-scripts=true`，安裝時不會執行套件的 install 腳本。
+5. **Environment Variables：目前不需要設定任何環境變數。** 舊的 `NEXT_PUBLIC_MC_API_URL` 已不再使用；如果專案設定裡還有，可以刪掉（見 [`.env.example`](.env.example)）。
+6. 按 **Deploy**。完成後打開網址，到「1,000 種未來試算」分頁按一次試算，確認結果正常出現。
+
+部署前，可以先在本機跑一次完整檢查：
+
+```bash
+npm ci
+npm run lint
+npx tsc --noEmit
+npm test
+npm run build
+```
+
+**舊的 AWS Lambda**：網站已改在瀏覽器裡計算，不再呼叫 `backend/monte_carlo` 的 Lambda 與 API Gateway。新版上線、確認試算正常後，可以把它們下線（下線前先確認沒有其他地方在用）。
 
 ---
 
@@ -91,7 +115,7 @@ graph TB
 * **不放置廣告、聯盟推薦連結（包括券商開戶推薦）或任何第三方商業連結，不接受贊助或捐款。** 開發者不因任何使用行為直接或間接獲得報酬。
 * 網站本身僅為觀念驗證 (PoC) 與全端工程之技術展示名片。
 
-如果您對本系統的雲端架構設計、前端渲染優化有任何指教，或發現了系統 Bug，非常歡迎透過 [GitHub Issue](https://github.com/sjjcoder/lifescope/issues) 與我交流。
+如果您對本系統的架構設計、前端渲染優化有任何指教，或發現了系統 Bug，非常歡迎透過 [GitHub Issue](https://github.com/sjjcoder/lifescope/issues) 與我交流。
 
 > **免責聲明**：本工具僅提供客觀數據運算與情境模擬，不代表未來實際投資績效。本站不提供任何特定金融商品之買賣建議，亦不構成投資顧問服務。投資有風險，使用者應自行判斷並承擔所有投資決策之結果。
 

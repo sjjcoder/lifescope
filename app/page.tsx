@@ -1,7 +1,7 @@
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import Link from "next/link";
-import { SITE } from "@/lib/site";
+import { SITE, FAMILY_HUB, otherFamilyTools } from "@/lib/site";
 import {
   BASIC_PANEL_LABEL,
   MC_RUN_BUTTON_LABEL,
@@ -32,6 +32,8 @@ const STEPS = [
 ];
 
 export default function HomePage() {
+  const familyTools = otherFamilyTools();
+
   return (
     <>
       <Navbar />
@@ -166,34 +168,52 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Cross-promo → Thescope (gated on config; hidden until the LINE URL is set) */}
-        {SITE.thescopeLineUrl && (
-          <section className="py-24" style={{ background: "var(--bg-secondary)" }}>
-            <div className="max-w-4xl mx-auto px-4 sm:px-6">
-              <div className="glass-card p-8 sm:p-10">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-sm font-medium mb-5" style={{ background: "var(--accent-secondary-dim)", color: "var(--accent-secondary)", border: "1px solid var(--border-accent)" }}>
-                  <span aria-hidden="true">🛡️</span> 延伸工具
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-bold mb-4">
-                  算完之後，<span className="gradient-text">誰陪你走那 20 年？</span>
-                </h2>
-                <p className="text-base leading-relaxed mb-8 max-w-2xl" style={{ color: "var(--text-secondary)" }}>
-                  退休計畫要跑 20、30 年，難的從來不是算出數字，是這一路上不被市場的漲跌嚇跑。
-                  <strong style={{ color: "var(--text-primary)" }}>Thescope</strong> 是我做的另一個免費工具——一個 LINE 機器人，
-                  幫長期投資人過濾雜訊，在你追蹤的標的大跌時，提醒你當初買進的理由還在不在。
-                </p>
-                <a
-                  href={SITE.thescopeLineUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn-accent text-base !py-3.5 !px-8 inline-block"
-                >
-                  加入 Thescope LINE 好友（免費）
-                </a>
-                <p className="text-sm mt-4" style={{ color: "var(--text-secondary)" }}>
-                  同樣免費、不用註冊。
+        {/* Scope 免費小工具：同一位開發者的其他免費工具（名單在 lib/site.ts 的 family，沒有網址的不列）。
+            用次要按鈕樣式，讓「開始試算」維持全頁唯一最醒目的按鈕（易讀標準 §2）。 */}
+        {familyTools.length > 0 && (
+          <section aria-labelledby="family-heading" className="py-24">
+            <div className="max-w-5xl mx-auto px-4 sm:px-6">
+              <div className="text-center mb-10">
+                <h2 id="family-heading" className="text-2xl sm:text-3xl font-bold mb-3">{FAMILY_HUB.name}</h2>
+                <p className="text-base" style={{ color: "var(--text-secondary)" }}>
+                  同一位開發者做的其他免費工具。
                 </p>
               </div>
+
+              <ul className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {familyTools.map((tool) => (
+                  <li key={tool.id} className="glass-card p-6 flex flex-col">
+                    <h3 className="font-semibold text-xl mb-1">{tool.name}</h3>
+                    <p className="text-sm mb-3" style={{ color: "var(--text-secondary)" }}>{tool.kind}</p>
+                    <p className="text-base leading-relaxed mb-2" style={{ color: "var(--text-primary)" }}>{tool.oneLine}</p>
+                    <p className="text-sm leading-relaxed mb-5" style={{ color: "var(--text-secondary)" }}>適合：{tool.forWho}</p>
+                    <a
+                      href={tool.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-secondary text-base inline-flex items-center justify-center min-h-12 mt-auto self-start"
+                    >
+                      {tool.kind === "LINE 官方帳號" ? "加入 LINE 好友" : "打開網站"}
+                      <span aria-hidden="true">&nbsp;↗</span>
+                      <span className="sr-only">：{tool.name}（另開新視窗）</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+
+              <p className="text-center mt-8">
+                <a
+                  href={SITE.hubUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-base inline-flex items-center min-h-11 underline underline-offset-4 hover:text-[var(--accent-primary)]"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  看全部 Scope 免費小工具
+                  <span aria-hidden="true">&nbsp;↗</span>
+                  <span className="sr-only">（另開新視窗）</span>
+                </a>
+              </p>
             </div>
           </section>
         )}

@@ -14,7 +14,7 @@ export default function TermsOfServicePage() {
               <section>
                 <h2 className="text-lg font-semibold mb-2" style={{ color: "var(--text-primary)" }}>1. 服務聲明</h2>
                 <p className="leading-relaxed">
-                  本平台（LifeScope）為開發者獨立建置之開源技術專案。提供之所有試算工具、圖表與數據結果，均為基於數學模型與歷史數據之模擬運算，對使用者完全免費（無付費牆、無訂閱方案），且僅供使用者個人財務規劃與技術交流之參考。
+                  本平台（LifeScope）為開發者獨立建置、原始碼公開之技術專案。提供之所有試算工具、圖表與數據結果，均為基於數學模型與歷史數據之模擬運算，對使用者完全免費（無付費牆、無訂閱方案），且僅供使用者個人財務規劃與技術交流之參考。
                 </p>
                 <p className="leading-relaxed mt-3">
                   本站不向使用者收取任何費用，<strong>亦不放置廣告、聯盟推薦連結（包括券商開戶推薦）或任何第三方商業連結，不接受贊助或捐款</strong>。開發者不因使用者之任何使用行為，直接或間接自使用者或第三人獲得任何報酬。
@@ -38,7 +38,7 @@ export default function TermsOfServicePage() {
               <section>
                 <h2 className="text-lg font-semibold mb-2" style={{ color: "var(--text-primary)" }}>4. 服務修改與終止</h2>
                 <p className="leading-relaxed">
-                  作為個人開源作品，我們保留隨時修改、暫停或終止平台部分或全部功能之權利，且不需事前承擔通知義務。平台不保證服務之永久存續與伺服器之穩定性。
+                  作為個人的原始碼公開作品，我們保留隨時修改、暫停或終止平台部分或全部功能之權利，且不需事前承擔通知義務。平台不保證服務之永久存續與伺服器之穩定性。
                 </p>
               </section>
             </div>
