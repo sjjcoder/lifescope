@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback, useEffect, Suspense } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
@@ -21,6 +21,7 @@ import {
   MCParams,
   MCResult,
 } from "@/lib/calculator";
+import type { MonteCarloRequest, MonteCarloResponse } from "@/lib/montecarlo";
 import {
   getScenarios,
   saveScenario,
@@ -61,8 +62,7 @@ const STAGE_LABELS = ["🧒 年輕養成期", "👨‍👩‍👧 家庭壯年�
 type TabId = "basic" | "goal" | "mc" | "housing";
 const TAB_ORDER: TabId[] = ["basic", "goal", "mc", "housing"];
 
-// 蒙地卡羅 API 回應先驗證形狀再進 state：API Gateway 錯誤頁、後端改版或代理快取回傳 200 但內容不對時，
-// 不會在 render 期間 TypeError 白屏。
+// 蒙地卡羅結果先驗證形狀再進 state：引擎改版或 Worker 回傳的內容不對時，不會在 render 期間 TypeError 白屏。
 function isMCResult(value: unknown): value is MCResult {
   if (!value || typeof value !== "object") return false;
   const r = value as Record<string, unknown>;
@@ -73,6 +73,16 @@ function isMCResult(value: unknown): value is MCResult {
     const point = p as Record<string, unknown>;
     return ["year", "p90", "p75", "p50", "p25", "p10"].every((k) => Number.isFinite(point[k]));
   });
+}
+
+// 錯誤訊息＝發生什麼＋可以怎麼做（易讀標準 §3）
+const MC_ERROR_INPUT = "有些數字超出可以計算的範圍。請檢查你輸入的數字，再按一次模擬按鈕。";
+const MC_ERROR_FAILED = "這次模擬沒有完成。請重新整理頁面，再按一次模擬按鈕。";
+
+// 瀏覽器不支援 Web Worker、或 Worker 載入失敗時，改在主執行緒算（1,000 條路徑約數十毫秒，只會短暫卡一下）
+async function simulateOnMainThread(request: MonteCarloRequest): Promise<MonteCarloResponse> {
+  const { handleMonteCarloRequest } = await import("@/lib/montecarlo");
+  return handleMonteCarloRequest(request);
 }
 const FAMILY_OPTIONS = [
   { value: 1, label: "👤 單身 (1人)" },
@@ -194,6 +204,58 @@ function SimulatorContent() {
   }, []);
 
 
+  // 蒙地卡羅在 Web Worker 裡算（lib/montecarlo.worker.ts），參數不會離開使用者的裝置，畫面也不會卡住。
+  // 同一個 Worker 重複使用；離開頁面時關掉。
+  const mcWorkerRef = useRef<Worker | null>(null);
+  const mcRequestIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      mcWorkerRef.current?.terminate();
+      mcWorkerRef.current = null;
+    };
+  }, []);
+
+  const simulateMonteCarlo = (payload: Record<string, unknown>): Promise<MonteCarloResponse> => {
+    const request: MonteCarloRequest = { id: ++mcRequestIdRef.current, payload };
+    if (typeof Worker === "undefined") return simulateOnMainThread(request);
+
+    let worker = mcWorkerRef.current;
+    if (!worker) {
+      try {
+        worker = new Worker(new URL("../../lib/montecarlo.worker.ts", import.meta.url), { type: "module" });
+      } catch {
+        return simulateOnMainThread(request);
+      }
+      mcWorkerRef.current = worker;
+    }
+    const activeWorker = worker;
+
+    return new Promise<MonteCarloResponse>((resolve) => {
+      const cleanup = () => {
+        activeWorker.removeEventListener("message", onMessage);
+        activeWorker.removeEventListener("error", onError);
+      };
+      const onMessage = (event: MessageEvent<MonteCarloResponse>) => {
+        if (event.data?.id !== request.id) return; // 舊請求的回覆，忽略
+        cleanup();
+        resolve(event.data);
+      };
+      const onError = (event: ErrorEvent) => {
+        // Worker 載入失敗或當掉：丟掉它（下次再建新的），這次改在主執行緒算
+        event.preventDefault();
+        console.warn("Monte Carlo worker failed; running on the main thread instead.", event.message);
+        cleanup();
+        activeWorker.terminate();
+        if (mcWorkerRef.current === activeWorker) mcWorkerRef.current = null;
+        resolve(simulateOnMainThread(request));
+      };
+      activeWorker.addEventListener("message", onMessage);
+      activeWorker.addEventListener("error", onError);
+      activeWorker.postMessage(request);
+    });
+  };
+
   const runMonteCarlo = async () => {
     setIsLoadingMC(true);
     setMcError("");
@@ -240,23 +302,16 @@ function SimulatorContent() {
         leverageRecurYears: isLeverageEnabled ? (basicParams.leverageRecurYears || 0) : 0,
       };
 
-      const API_URL = process.env.NEXT_PUBLIC_MC_API_URL;
-      if (!API_URL) {
-        throw new Error("Missing API URL configured in environment variables.");
+      const response = await simulateMonteCarlo(payload);
+      if (!response.ok) {
+        setMcError(response.reason === "input" ? MC_ERROR_INPUT : MC_ERROR_FAILED);
+        return;
       }
-
-      const res = await fetch(API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data: unknown = await res.json();
-      if (!isMCResult(data)) throw new Error("Unexpected response shape");
-      setMcResult(data);
+      if (!isMCResult(response.result)) throw new Error("Unexpected result shape");
+      setMcResult(response.result);
       setMcResultInputsKey(mcInputsKey);
     } catch {
-      setMcError("模擬失敗，請稍後再試或檢查網路連線。");
+      setMcError(MC_ERROR_FAILED);
     } finally {
       setIsLoadingMC(false);
     }
@@ -388,7 +443,7 @@ function SimulatorContent() {
               財務<span style={{ color: "var(--accent-primary)" }}>沙盤推演</span>
             </h1>
             <p className="text-base" style={{ color: "var(--text-secondary)" }}>
-              拖動滑桿即時看到你的財務未來走向。複利試算、目標回推與租屋 vs 買房完全在你的瀏覽器中完成、資料不會上傳；蒙地卡羅壓測因運算量大，會將你設定的參數傳送到雲端進行 1,000 次模擬。
+              拖動滑桿即時看到你的財務未來走向。所有試算都在你的瀏覽器裡完成，資料不會上傳。
             </p>
           </div>
 
@@ -670,7 +725,7 @@ function SimulatorContent() {
                       <div className="text-6xl mb-4 opacity-50 animate-float">🎲</div>
                       <h3 className="text-xl font-bold mb-2">準備好進行真實世界壓力測試了嗎？</h3>
                       <p className="text-sm max-w-md mx-auto" style={{ color: "var(--text-secondary)" }}>
-                        真實市場不會永遠每年穩定成長。蒙地卡羅演算法將根據波動率與基礎參數，透過 AWS 雲端瞬間模擬 1,000 種不同的經濟走勢，統整出你的財富生存機率。
+                        真實市場不會永遠每年穩定成長。蒙地卡羅演算法將根據波動率與基礎參數，直接在你的瀏覽器裡模擬 1,000 種不同的經濟走勢，統整出你的財富生存機率。
                       </p>
                       <button
                         onClick={runMonteCarlo}
