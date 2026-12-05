@@ -15,10 +15,14 @@ on:
 permissions:
   contents: read
 
-# 同一個 PR 有新推送時取消舊的那輪；main 不取消，每個合併進來的 commit 都要有完整的檢查結果。
+# PR：group 用 PR 編號，有新推送時取消同一個 PR 還在跑的舊那輪，只看最新的 commit。
+# main：每一輪用自己的 run_id 當 group，彼此不排隊也不互相取消，每個進 main 的 commit 都會有完整的檢查結果。
+#   不能讓 main 共用一個固定的 group：就算不取消正在跑的，GitHub 同一個 group 也只留一輪排隊，
+#   第三輪進來時會把還在排隊的那輪取消掉，連續合併時中間那個 commit 就沒有結果。
+# 手動觸發（workflow_dispatch）其他分支：同一分支共用一個 group、不取消正在跑的，排隊中的會被更新的那次取代。
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:

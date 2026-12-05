@@ -44,7 +44,7 @@ import {
 import BasicTab from "@/components/simulator/BasicTab";
 import HousingTab from "@/components/simulator/HousingTab";
 import MonteCarloTab, { CRISIS_SCENARIOS } from "@/components/simulator/MonteCarloTab";
-import ScenarioManager from "@/components/simulator/ScenarioManager";
+import ScenarioManager, { type ScenarioMessage } from "@/components/simulator/ScenarioManager";
 import { GoalPlannerInputs, GoalPlannerResults } from "@/components/simulator/GoalPlanner";
 
 
@@ -116,6 +116,22 @@ function SimulatorContent() {
     setActiveTab(tabFromParam(searchParams.get("tab")));
   }
 
+  // 用分頁列（點或方向鍵）換分頁時，網址的 ?tab= 也要跟著換。曾經的問題：只換畫面不換網址，網址停在舊分頁；
+  // 之後點頁尾連回那個舊網址，Next.js 認為網址沒變，useSearchParams 回傳同一個物件，分頁不會切、畫面也不會捲，點了像沒反應。
+  // 用 history.replaceState（Next 16 文件「Native History API」）：不重新載入、不多一筆「上一頁」，useSearchParams 會跟著更新。
+  // 這種分頁列自己改的網址不捲動（使用者正看著分頁列），所以先記下改成的 query，下面的 effect 看到同一份就跳過。
+  const tabButtonQuery = useRef<string | null>(null);
+  const selectTab = (id: TabId) => {
+    setActiveTab(id);
+    const params = new URLSearchParams(window.location.search);
+    if (id === "basic") params.delete("tab"); // 和頁尾的「複利試算」連結（/simulator）同一個網址
+    else params.set("tab", id);
+    const query = params.toString();
+    if (query === window.location.search.replace(/^\?/, "")) return;
+    tabButtonQuery.current = query;
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+  };
+
   // 頁尾的分頁連結（試算頁本身也有頁尾）用 Link，只換 ?tab=：同一頁不會重新載入，輸入的數字才留得住，
   // 但 Next.js 也不會自己捲動（實測停在頁尾）。所以分頁因網址換掉後，把畫面帶回最上面、焦點移到選中的分頁，
   // 使用者才看得到換了什麼。用 ref 記住處理過的那一份 searchParams：剛載入時不捲，React 開發模式重跑 effect 也不會重捲。
@@ -123,9 +139,30 @@ function SimulatorContent() {
   useEffect(() => {
     if (scrolledForParams.current === tabSearchParams) return;
     scrolledForParams.current = tabSearchParams;
+    const fromTabButton = tabButtonQuery.current === tabSearchParams.toString();
+    tabButtonQuery.current = null;
+    if (fromTabButton) return;
     document.getElementById(`tab-${activeTab}`)?.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
   }, [tabSearchParams, activeTab]);
+
+  // 連到「現在這個網址」的連結（例如正在看買房分頁時，點頁尾的「買房 vs 投資」）：網址沒變，Next.js 不會給新的
+  // searchParams，上面的 effect 不會跑，點了像沒反應。這種點擊在這裡接住，一樣帶回最上面、焦點移到選中的分頁。
+  // 網址不同的連結不管（點擊當下 location 還是舊的），交給上面的 effect。
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement) || (link.target !== "" && link.target !== "_self")) return;
+      const url = new URL(link.href);
+      const here = window.location;
+      if (url.origin !== here.origin || url.pathname !== here.pathname || url.search !== here.search || url.hash !== "") return;
+      document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0 });
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
 
   // 分頁列的方向鍵導覽（WAI-ARIA tabs pattern）
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -137,7 +174,7 @@ function SimulatorContent() {
     else if (e.key === "End") next = TAB_ORDER.length - 1;
     if (next === null) return;
     e.preventDefault();
-    setActiveTab(TAB_ORDER[next]);
+    selectTab(TAB_ORDER[next]);
     document.getElementById(`tab-${TAB_ORDER[next]}`)?.focus();
   };
 
@@ -145,7 +182,24 @@ function SimulatorContent() {
   // 儲存、刪除或其他分頁改動時自動更新。
   const scenarios = useSyncExternalStore(subscribeScenarios, getScenarios, getServerScenarios);
   const [saveName, setSaveName] = useState("");
-  const [saveMessage, setSaveMessage] = useState("");
+  const [saveMessage, setSaveMessage] = useState<ScenarioMessage | null>(null);
+  // 成功訊息 2 秒後自動收掉。換新訊息時先取消上一個還沒到時間的計時器：
+  // 曾經的問題：存好後馬上又刪除失敗，舊的計時器到點把失敗訊息一起清掉，使用者來不及看。
+  const saveMessageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showSaveMessage = useCallback((text: string, tone: ScenarioMessage["tone"]) => {
+    if (saveMessageTimer.current !== null) clearTimeout(saveMessageTimer.current);
+    saveMessageTimer.current = null;
+    setSaveMessage({ text, tone });
+    if (tone === "success") {
+      saveMessageTimer.current = setTimeout(() => {
+        saveMessageTimer.current = null;
+        setSaveMessage(null);
+      }, 2000);
+    }
+  }, []);
+  useEffect(() => () => {
+    if (saveMessageTimer.current !== null) clearTimeout(saveMessageTimer.current);
+  }, []);
 
   // Goal Planner (目標回推) targets
   const [targetAssets, setTargetAssets] = useState(30000000); // 預設 3,000 萬
@@ -398,11 +452,11 @@ function SimulatorContent() {
 
   const handleSave = () => {
     if (!saveName.trim()) {
-      setSaveMessage("還沒有劇本名稱。請先在框裡輸入名稱，再按「存檔」。");
+      showSaveMessage("還沒有劇本名稱。請先在框裡輸入名稱，再按「存檔」。", "error");
       return;
     }
     if (!canSaveMore()) {
-      setSaveMessage("最多只能存 3 組劇本。請先刪除一組，再按「存檔」。");
+      showSaveMessage("最多只能存 3 組劇本。請先刪除一組，再按「存檔」。", "error");
       return;
     }
     const result = saveScenario({
@@ -414,13 +468,12 @@ function SimulatorContent() {
     });
     if (result.ok) {
       setSaveName("");
-      setSaveMessage("✅ 已儲存！");
-      setTimeout(() => setSaveMessage(""), 2000);
+      showSaveMessage("✅ 已儲存！", "success");
     } else if (result.reason === "limit") {
-      setSaveMessage("最多只能存 3 組劇本。請先刪除一組，再按「存檔」。");
+      showSaveMessage("最多只能存 3 組劇本。請先刪除一組，再按「存檔」。", "error");
     } else {
       // 瀏覽器封鎖網站資料時寫不進去：名稱留在框裡，使用者改好設定可以直接再按一次
-      setSaveMessage("沒有存成功：這個瀏覽器不讓網站存資料。請到瀏覽器設定允許這個網站儲存資料，再按一次「存檔」。");
+      showSaveMessage("沒有存成功：這個瀏覽器不讓網站存資料。請到瀏覽器設定允許這個網站儲存資料，再按一次「存檔」。", "error");
     }
   };
 
@@ -453,15 +506,14 @@ function SimulatorContent() {
       setLifeStages(scenario.lifeStages);
     }
     setIsLeverageEnabled((scenario.params.leverageAmount || 0) > 0);
-    setSaveMessage(`✅ 已載入「${scenario.name}」`);
-    setTimeout(() => setSaveMessage(""), 2000);
+    showSaveMessage(`✅ 已載入「${scenario.name}」`, "success");
   };
 
 
   const handleDelete = (id: string) => {
     // 回傳 false 但劇本還在清單上＝瀏覽器不讓網站寫入（劇本已經不在，例如別的分頁刪掉了，就不用提示）
     if (!deleteScenario(id) && getScenarios().some((s) => s.id === id)) {
-      setSaveMessage("沒有刪除成功：這個瀏覽器不讓網站改資料。請到瀏覽器設定允許這個網站儲存資料，再試一次。");
+      showSaveMessage("沒有刪除成功：這個瀏覽器不讓網站改資料。請到瀏覽器設定允許這個網站儲存資料，再試一次。", "error");
     }
   };
 
@@ -510,7 +562,7 @@ function SimulatorContent() {
                 aria-controls={`panel-${id}`}
                 tabIndex={activeTab === id ? 0 : -1}
                 className={`tab-button text-center md:whitespace-nowrap ${activeTab === id ? "active" : ""}`}
-                onClick={() => setActiveTab(id)}
+                onClick={() => selectTab(id)}
               >
                 <span aria-hidden="true">{TAB_ICONS[id]}</span> {TAB_LABELS[id]}
               </button>

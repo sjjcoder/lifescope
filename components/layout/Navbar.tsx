@@ -10,10 +10,16 @@ interface NavbarProps {
    * （易讀標準 §2：每頁只有一個最主要的按鈕）。用 prop 而不是 usePathname，伺服器和瀏覽器渲染結果一定相同。
    */
   hideStartButton?: boolean;
+  /**
+   * 「開始試算」改用次要按鈕樣式。首頁用：首頁的主要按鈕是大標題下面那顆，導覽列這顆只是捲到下面時的捷徑，
+   * 不能和它一樣醒目（易讀標準 §2）。其他頁面（隱私權、服務條款）沒有別的主要按鈕，維持主要樣式。
+   */
+  secondaryStartButton?: boolean;
 }
 
-export default function Navbar({ hideStartButton = false }: NavbarProps) {
+export default function Navbar({ hideStartButton = false, secondaryStartButton = false }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const startButtonClass = secondaryStartButton ? "btn-secondary" : "btn-accent";
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50" style={{ background: "var(--bg-nav)", backdropFilter: "blur(12px)", borderBottom: "1px solid var(--border-subtle)" }}>
@@ -33,7 +39,7 @@ export default function Navbar({ hideStartButton = false }: NavbarProps) {
           <div className="hidden md:flex items-center gap-4">
             <ThemeToggle />
             {!hideStartButton && (
-              <Link href="/simulator" className="btn-accent text-base min-h-11 !py-2 !px-5 inline-flex items-center">
+              <Link href="/simulator" className={`${startButtonClass} text-base min-h-11 !py-2 !px-5 inline-flex items-center`}>
                 {START_BUTTON_LABEL}
               </Link>
             )}
@@ -67,7 +73,7 @@ export default function Navbar({ hideStartButton = false }: NavbarProps) {
             <ThemeToggle />
             {!hideStartButton && (
               <div>
-                <Link href="/simulator" onClick={() => setMobileOpen(false)} className="btn-accent text-base min-h-11 !py-2.5 block text-center">
+                <Link href="/simulator" onClick={() => setMobileOpen(false)} className={`${startButtonClass} text-base min-h-11 !py-2.5 block text-center`}>
                   {START_BUTTON_LABEL}
                 </Link>
               </div>

@@ -80,6 +80,59 @@ describe("one primary button per page", () => {
     ];
     for (const file of files) assert.ok(!read(file).includes("btn-accent"), file);
   });
+
+  // 曾經的問題：首頁有四顆一樣醒目的「開始試算」（導覽列、大標題下、三步驟下、頁尾上方那顆還會閃）。
+  test("the home page has exactly one .btn-accent, the hero start button", () => {
+    const source = read("app/page.tsx");
+    assert.equal(source.match(/btn-accent/g)?.length ?? 0, 1, "首頁只能有一顆主要按鈕");
+    assert.ok(source.indexOf("btn-accent") < source.indexOf('id="features"'), "主要按鈕要是大標題下面那一顆");
+  });
+
+  test("the home page navbar start button is not a second primary", () => {
+    assert.match(read("app/page.tsx"), /<Navbar (secondaryStartButton|hideStartButton)\s*\/>/);
+    const navbar = read("components/layout/Navbar.tsx");
+    assert.match(navbar, /secondaryStartButton \? "btn-secondary" : "btn-accent"/);
+    // 桌機和手機選單的兩顆都要跟著這個設定，不能寫死 btn-accent
+    assert.ok(!navbar.includes('className="btn-accent'), "Navbar 不能寫死 btn-accent");
+  });
+
+  test("no pulsing start button on the home page", () => {
+    assert.ok(!read("app/page.tsx").includes("animate-pulse-glow"));
+  });
+});
+
+describe("simulator tabs", () => {
+  // 曾經的問題：分頁列只換畫面、不換網址，網址停在舊分頁；之後點頁尾連回那個網址，Next.js 認為沒變，點了沒反應。
+  test("tab buttons and arrow keys also update ?tab= in the URL", () => {
+    const source = read("app/simulator/page.tsx");
+    assert.match(source, /window\.history\.replaceState\(/);
+    assert.match(source, /onClick=\{\(\) => selectTab\(id\)\}/);
+    assert.ok(!/setActiveTab\(TAB_ORDER/.test(source), "方向鍵也要經過 selectTab");
+  });
+});
+
+describe("scenario save messages", () => {
+  // 曾經的問題：「沒有存成功」「沒有刪除成功」和「已儲存」一樣是綠字、一樣大小，失敗看起來像成功。
+  test("failures are shown as errors, not in the success colour", () => {
+    const page = read("app/simulator/page.tsx");
+    for (const prefix of ["沒有存成功", "沒有刪除成功"]) {
+      assert.match(page, new RegExp(`showSaveMessage\\("${prefix}[^"]*", "error"\\)`), prefix);
+    }
+    const manager = read("components/simulator/ScenarioManager.tsx");
+    assert.match(manager, /role="alert"/);
+    assert.match(manager, /var\(--text-danger\)/);
+  });
+
+  // 曾經的問題：成功訊息 2 秒後清空的計時器沒有取消，接著出現的失敗訊息會被它提早清掉。
+  test("a new message cancels the pending auto-clear timer", () => {
+    const page = read("app/simulator/page.tsx");
+    const start = page.indexOf("const showSaveMessage");
+    assert.ok(start >= 0);
+    const body = page.slice(start, page.indexOf("}, []);", start));
+    const clear = body.indexOf("clearTimeout");
+    assert.ok(clear >= 0 && clear < body.indexOf("setTimeout"), body);
+    assert.ok(!/setSaveMessage\("|setSaveMessage\(`/.test(page), "訊息都要經過 showSaveMessage");
+  });
 });
 
 describe("footer", () => {
