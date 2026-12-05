@@ -39,7 +39,9 @@ export default function HomePage() {
 
   return (
     <>
-      <Navbar />
+      {/* 易讀標準 §2：每頁只有一個最主要的按鈕。首頁的主要按鈕是大標題下面的「開始試算」，
+          導覽列、三步驟下面、頁尾上方那幾顆都通往同一個地方，改用次要按鈕樣式，留著當捲到下面時的捷徑。 */}
+      <Navbar secondaryStartButton />
       <main className="flex-1">
         {/* Hero Section */}
         <section className="relative min-h-screen flex items-center justify-center overflow-hidden pt-16">
@@ -164,8 +166,8 @@ export default function HomePage() {
             </ol>
 
             <div className="text-center mt-12">
-              <Link href="/simulator" className="btn-accent text-lg !py-3.5 !px-8 inline-block">
-                🚀 {START_BUTTON_LABEL}
+              <Link href="/simulator" className="btn-secondary text-lg min-h-12 !px-8 inline-flex items-center justify-center">
+                {START_BUTTON_LABEL}
               </Link>
             </div>
           </div>
@@ -232,8 +234,9 @@ export default function HomePage() {
             <p className="text-lg mb-8" style={{ color: "var(--text-secondary)" }}>
               免費、不用註冊，現在就能開始。
             </p>
-            <Link href="/simulator" className="btn-accent text-lg !py-4 !px-10 inline-block animate-pulse-glow">
-              🚀 {START_BUTTON_LABEL}
+            {/* 次要按鈕、不閃爍：主要按鈕只留大標題下面那一顆 */}
+            <Link href="/simulator" className="btn-secondary text-lg min-h-12 !px-10 inline-flex items-center justify-center">
+              {START_BUTTON_LABEL}
             </Link>
           </div>
         </section>

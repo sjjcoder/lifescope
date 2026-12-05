@@ -3,6 +3,15 @@
 import React, { useState } from "react";
 import { Scenario } from "@/lib/scenarios";
 
+/**
+ * 存檔／載入／刪除後顯示的一句話。tone 決定長相：成功是綠字；
+ * 沒做成（沒存成功、沒刪除成功、還沒取名、已滿 3 組）是紅色框加 ⚠️，螢幕閱讀器用 role="alert" 馬上唸。
+ */
+export interface ScenarioMessage {
+  text: string;
+  tone: "success" | "error";
+}
+
 interface ScenarioManagerProps {
   scenarios: Scenario[];
   saveName: string;
@@ -10,7 +19,7 @@ interface ScenarioManagerProps {
   handleSave: () => void;
   handleLoad: (scenario: Scenario) => void;
   handleDelete: (id: string) => void;
-  saveMessage: string;
+  saveMessage: ScenarioMessage | null;
 }
 
 export default function ScenarioManager({
@@ -48,10 +57,23 @@ export default function ScenarioManager({
           存檔
         </button>
       </div>
-      {/* 常駐的 live region：訊息出現／消失時螢幕閱讀器會播報 */}
-      <p aria-live="polite" className="text-sm mt-2 min-h-[1.6em]" style={{ color: "var(--accent-primary)" }}>
-        {saveMessage}
-      </p>
+      {/* 兩個常駐的 live region（先放在頁面上、再把字放進去，螢幕閱讀器才唸得穩）：
+          成功用 role="status" 輕聲播報；沒做成用 role="alert" 馬上播報。
+          曾經的問題：失敗訊息和「已儲存」一樣是綠字、一樣大小，看起來像存好了。失敗改用紅色框＋⚠️（--text-danger 在兩種主題都 ≥ 4.5:1，
+          npm run check:contrast 的「錯誤提示（紅色淡底）」），和模擬試算的錯誤提示同一個樣子。 */}
+      <div className="mt-2 min-h-[1.6em]">
+        <p role="status" className="text-sm" style={{ color: "var(--accent-primary)" }}>
+          {saveMessage?.tone === "success" ? saveMessage.text : null}
+        </p>
+        <div role="alert">
+          {saveMessage?.tone === "error" && (
+            <p className="px-4 py-2.5 rounded-lg text-sm font-medium" style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", color: "var(--text-danger)" }}>
+              <span aria-hidden="true">⚠️ </span>
+              {saveMessage.text}
+            </p>
+          )}
+        </div>
+      </div>
       {scenarios.length > 0 && (
         <ul className="mt-2 space-y-2">
           {scenarios.map((s) => (
