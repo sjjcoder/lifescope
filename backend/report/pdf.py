@@ -263,10 +263,12 @@ def build_pdf(result: dict, output_path: str) -> None:
             Spacer(1, 3 * mm),
             P(h["commentary"], "body"),
             Spacer(1, 2 * mm),
+            # 寬限期印試算實際用的年數（和圖表、「寬限期後每月房貸」一致）；和輸入不同時附上說明
             P(f"假設：房價 {format_twd(hp.housePrice)}、頭期款 {hp.downPaymentPercent:g}%、房貸 {hp.loanRate:g}% / {hp.loanYears} 年"
-              f"（寬限 {hp.graceYears} 年）、月租 {format_twd(hp.monthlyRent)} 年漲 {hp.rentIncreaseRate:g}%、"
+              f"（寬限 {h['grace_years']} 年）、月租 {format_twd(hp.monthlyRent)} 年漲 {hp.rentIncreaseRate:g}%、"
               f"房價年漲 {hp.houseAppreciationRate:g}%、維護費 {hp.maintenanceRate:g}%、投資報酬 {hp.investReturn:g}%。"
-              "兩邊每月拿出口袋的錢完全一樣，差額全部投入市場。", "small"),
+              "兩邊每月拿出口袋的錢完全一樣，差額全部投入市場。"
+              + h["grace_note"], "small"),
             PageBreak(),
         ]
 

@@ -16,9 +16,20 @@
   --bg-secondary: #111827;
   --bg-card: #1a2332;
   --bg-card-hover: #212d3f;
-  /* --bg-elevated 不放字，只畫開關與滑桿的軌道、捲軸。開關關閉時白色圓鈕就在它上面，兩套主題都要 ≥ 3:1
-     （淺色原本的 #CBD5E1 只有 1.5:1，圓鈕幾乎看不見；scripts/check-contrast.mjs 的圖表線條段有量）。 */
+  /* --bg-elevated 不放字，只畫滑桿的軌道和捲軸。 */
   --bg-elevated: #243044;
+  /* 開關（SimulatorInputs.tsx 的 ToggleTrack）：圓鈕固定是白色。關閉時軌道用 --toggle-off，打開時用各區塊的 --toggle-on-*。
+     開、關兩種狀態、兩套主題都要 ≥ 3:1（WCAG 1.4.11）：白色圓鈕對軌道（看得出圓鈕在左邊還是右邊），軌道對卡片（看得出開關在哪裡、開了沒有）。
+     不要用 Tailwind 的 bg-emerald-500 這類固定色：琥珀、翠綠在淺色卡片上，連白色圓鈕都只有 2.1～2.5:1。
+     關閉時原本用 --bg-elevated，深色主題下軌道對卡片只有 1.2:1，只看得到一顆白點。
+     scripts/check-contrast.mjs 的圖形段會逐一量這些顏色；打開時的顏色只有琥珀、翠綠在淺色主題另外調深。 */
+  --toggle-off: #6B7A90;
+  --toggle-on-amber: #D06000;
+  --toggle-on-emerald: #008F5D;
+  --toggle-on-pink: #F6339A;
+  --toggle-on-blue: #2B7FFF;
+  --toggle-on-red: #FB2C36;
+  --toggle-on-indigo: #615FFF;
   /* 半透明的底：毛玻璃卡片、固定在上方的導覽列、圖表提示框、事件卡片內層、滑鼠移上去的底色 */
   --bg-glass: rgba(26, 35, 50, 0.8);
   --bg-nav: rgba(11, 15, 26, 0.85);
@@ -103,6 +114,8 @@
     --bg-card: #FFFFFF;
     --bg-card-hover: #F3F6FA;
     --bg-elevated: #7F8EA3;
+    --toggle-on-amber: #9A3F07;
+    --toggle-on-emerald: #066B4D;
     --bg-glass: rgba(255, 255, 255, 0.92);
     --bg-nav: rgba(247, 249, 252, 0.92);
     --bg-tooltip: rgba(255, 255, 255, 0.97);
@@ -152,6 +165,8 @@
   --bg-card: #FFFFFF;
   --bg-card-hover: #F3F6FA;
   --bg-elevated: #7F8EA3;
+  --toggle-on-amber: #9A3F07;
+  --toggle-on-emerald: #066B4D;
   --bg-glass: rgba(255, 255, 255, 0.92);
   --bg-nav: rgba(247, 249, 252, 0.92);
   --bg-tooltip: rgba(255, 255, 255, 0.97);
@@ -202,6 +217,8 @@
     --bg-card: #FFFFFF;
     --bg-card-hover: #F3F6FA;
     --bg-elevated: #7F8EA3;
+    --toggle-on-amber: #9A3F07;
+    --toggle-on-emerald: #066B4D;
     --bg-glass: rgba(255, 255, 255, 0.92);
     --bg-nav: rgba(247, 249, 252, 0.92);
     --bg-tooltip: rgba(255, 255, 255, 0.97);
@@ -458,9 +475,11 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   border-color: var(--accent-primary);
   color: var(--text-primary);
 }
+/* 鍵盤焦點框要清楚（易讀標準 §2、WCAG 1.4.11 ≥ 3:1）。原本的 3px --accent-primary-dim 陰影對卡片只有 1.15～1.35:1，幾乎看不見；
+   --accent-primary 對卡片是 7:1 以上（scripts/check-contrast.mjs 的圖形段有量）。 */
 .chip-button:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--accent-primary-dim);
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
 }
 
 /* Animated gradient text */
@@ -529,7 +548,8 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 }
 
 /* 「用表格看」：圖表的同一份數字（components/charts/ChartOrTable.tsx）。
-   欄名固定在框的上方，往下捲還看得到；數字靠右、等寬數字，上下對齊好比較；隔行加淡底，眼睛不容易跳行。 */
+   欄名固定在框的上方，往下捲還看得到；第一欄（哪一年）固定在左邊，往右捲也對得上是哪一年。
+   數字靠右、等寬數字，上下對齊好比較；隔行加淡底，眼睛不容易跳行。 */
 .chart-table {
   border-collapse: separate;
   border-spacing: 0;
@@ -544,19 +564,36 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 .chart-table thead th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   background: var(--bg-card);
   color: var(--text-primary);
   font-weight: 600;
   text-align: right;
+  vertical-align: bottom;
+  /* 欄名很長（例如「換算成今天的購買力（扣掉通膨）」），不換行的話手機上一欄就比整個框還寬 */
+  white-space: normal;
+  min-width: 7em;
 }
 .chart-table thead th:first-child,
 .chart-table tbody th {
+  position: sticky;
+  left: 0;
   text-align: left;
+  border-right: 1px solid var(--border-subtle);
+}
+/* 左上角那格同時固定在上方和左邊，要蓋在其他欄名和年份上面 */
+.chart-table thead th:first-child {
+  z-index: 3;
 }
 .chart-table tbody th {
+  z-index: 1;
+  background: var(--bg-card);
   color: var(--text-primary);
   font-weight: 500;
+}
+/* 固定的年份欄要有不透明的底（不然往右捲時數字會從底下透出來），隔行的淡底再疊上去 */
+.chart-table tbody tr:nth-child(even) th {
+  background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-card);
 }
 .chart-table td {
   color: var(--text-primary);

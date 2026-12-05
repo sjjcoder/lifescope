@@ -28,6 +28,13 @@ export default function HousingTab({
   const grace = effectiveGraceYears(loanYears, graceYears);
   const remainingYears = Math.max(1, loanYears - grace);
   const monthlyMortgageAfterGrace = Math.round(calculateMonthlyMortgage(loanAmount, loanRate, remainingYears));
+  // 輸入的寬限期和試算用的不一樣時，說明試算用了幾年、為什麼（超過上限，或舊劇本存了小數）
+  const graceNote =
+    !(graceYears > 0) || grace === graceYears
+      ? null
+      : graceYears >= loanYears
+        ? `寬限期最長只能到貸款年限的前一年，這裡用 ${grace} 年計算。`
+        : `寬限期以整年計算，這裡用 ${grace} 年計算。`;
 
   return (
     <>
@@ -138,9 +145,7 @@ export default function HousingTab({
               <span>第 {grace + 1} 年起，本金加利息：</span>
               <span className="font-bold text-base" style={{ color: "var(--text-primary)" }}>{formatNumber(monthlyMortgageAfterGrace)} 元</span>
             </p>
-            {graceYears >= loanYears && (
-              <p>寬限期最長只能到貸款年限的前一年，這裡用 {grace} 年計算。</p>
-            )}
+            {graceNote && <p>{graceNote}</p>}
           </div>
         </InfoBox>
       ) : (
@@ -149,6 +154,7 @@ export default function HousingTab({
             <span>💡 每月房貸（本金加利息）</span>
             <span className="text-base font-bold">{formatNumber(computedMortgage)} 元</span>
           </p>
+          {graceNote && <p className="text-sm mt-1.5" style={{ color: "var(--text-secondary)" }}>{graceNote}</p>}
         </InfoBox>
       )}
 

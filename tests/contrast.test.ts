@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   CSS_PATH,
   TEXT_TOKENS,
+  TOGGLE_ON_TOKENS,
   computeContrast,
   contrastRatio,
   diffLightBlocks,
@@ -207,5 +208,29 @@ describe("components only use checked colors for text", () => {
       });
     }
     assert.deepEqual(problems, []);
+  });
+
+  // 開關打開時的軌道、勾選框的勾選底色：Tailwind 調色盤（bg-emerald-500、accent-amber-500）量不到，
+  // 淺色主題下琥珀、翠綠連白色圓鈕都不到 3:1。只准用 globals.css 的 --toggle-on-*，而且要列在 TOGGLE_ON_TOKENS 裡（才有量）。
+  test("switches and checkboxes only use measured theme colors", () => {
+    const paletteSwitch = new RegExp(`\\b(?:peer-checked:bg|accent)-(?:${PALETTE})-\\d{2,3}\\b`);
+    assert.ok(paletteSwitch.test('className="peer-checked:bg-emerald-500"'));
+    assert.ok(paletteSwitch.test('className="w-5 h-5 accent-emerald-500"'));
+    assert.ok(!paletteSwitch.test('className="peer-checked:bg-[var(--toggle-on-amber)] accent-[var(--accent-success)]"'));
+
+    const problems: string[] = [];
+    const used = new Set<string>();
+    for (const file of files) {
+      readFileSync(file, "utf8").split(/\r?\n/).forEach((line, i) => {
+        const m = line.match(paletteSwitch);
+        if (m) problems.push(`${relative(ROOT, file)}:${i + 1} Tailwind 調色盤的開關／勾選框顏色：${m[0]}`);
+        for (const v of line.matchAll(/--toggle-on-[\w-]+/g)) {
+          used.add(v[0]);
+          if (!TOGGLE_ON_TOKENS.includes(v[0])) problems.push(`${relative(ROOT, file)}:${i + 1} ${v[0]} 不在 TOGGLE_ON_TOKENS（沒有量對比）`);
+        }
+      });
+    }
+    assert.deepEqual(problems, []);
+    assert.ok(used.size > 0, "應該找得到元件用 --toggle-on-*");
   });
 });

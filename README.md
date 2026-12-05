@@ -41,9 +41,9 @@
 ### Frontend (User Interface)
 * **Framework**: React 19 + Next.js 16 (App Router)
 * **Styling**: Tailwind CSS + 原生 CSS Variables (Design Tokens)
-* **Themes**: 深色、淺色兩套顏色（`app/globals.css`），預設跟著作業系統，導覽列可切換「淺色／深色／跟隨系統」；每一組文字與底色都 ≥ 4.5:1（`npm run check:contrast` 印出完整對照表）
+* **Themes**: 深色、淺色兩套顏色（`app/globals.css`），預設跟著作業系統，導覽列可切換「淺色／深色／跟隨系統」；每一組文字與底色都 ≥ 4.5:1，開關（開、關兩種狀態）、選中的按鈕邊框與焦點框都 ≥ 3:1（`npm run check:contrast` 印出完整對照表）
 * **Visualization**: Recharts；每張圖上方都有「用表格看」按鈕，可以改看同一份數字的表格（金額單位：萬），兩套顏色下都看得清楚
-* **Money Readout**: 每個金額輸入框下方即時顯示白話讀數（例如「= 1,250 萬元」），螢幕閱讀器會在空檔唸出
+* **Money Readout**: 每個金額輸入框下方即時顯示白話讀數（例如「= 1,250 萬元」）；螢幕閱讀器在聚焦數字框時唸出讀數，按 −／+ 時唸出欄位名稱和新的數字
 * **State Management**: React Hooks (useState, useMemo, useCallback) + Client-side LocalStorage Persistence
 * **Hosting**: Vercel（只提供靜態頁面與程式檔，沒有伺服器端運算）
 

@@ -47,15 +47,14 @@ function isMoneyUnit(unit: string): boolean {
 
 /**
  * 金額欄位下方的即時讀數，例如「= 1,250 萬元」，打字或拉滑桿時跟著變。
- * aria-live="polite"：螢幕閱讀器在使用者停下來的空檔唸出新的讀數，不會打斷正在唸的內容。
+ * 不設 aria-live：數字框用 aria-describedby 指到這裡，聚焦時螢幕閱讀器就會唸；滑桿自己有 aria-valuetext。
+ * 設成 live region 的話，滑桿每動一格會唸兩次、載入劇本時一口氣唸出一串沒有欄位名稱的金額、打字時每按一鍵唸一次。
  */
 export function MoneyReading({ amount, id, className = "" }: { amount: number; id?: string; className?: string }) {
   const reading = formatMoneyReading(amount);
   return (
     <p
       id={id}
-      aria-live="polite"
-      aria-atomic="true"
       className={`text-sm number-display ${className}`}
       style={{ color: "var(--text-secondary)" }}
     >
@@ -102,8 +101,9 @@ function FormattedNumberInput({
 
   const commit = () => {
     setIsEditing(false);
-    let n = parseFormattedNumber(text);
-    if (decimals > 0) n = roundToDecimals(n, decimals);
+    // 一律依顯示的位數四捨五入（decimals 是 0 就取整數），框裡顯示的數字和存下來、拿去試算的數字才會一樣。
+    // 以前只有小數欄位會四捨五入：寬限期打 2.5，框裡顯示 3，試算卻用 2 年，畫面也沒有任何說明。
+    let n = roundToDecimals(parseFormattedNumber(text), decimals);
     if (min !== undefined && n < min) n = min;
     if (max !== undefined && n > max) n = max;
     setText(formatNumber(n, decimals));
@@ -141,10 +141,12 @@ function FormattedNumberInput({
 
 // 手風琴/收合區塊的開關軌道視覺（純樣式，不含互動）。互動交給外層 <label> 原生托管的 checkbox，
 // 避免「外層 onClick + 內層 checkbox」疊加造成的雙重觸發問題。
+// 顏色只用 globals.css 的 --toggle-off／--toggle-on-*（colorClass 例如 "peer-checked:bg-[var(--toggle-on-pink)]"），
+// 開、關兩種狀態的圓鈕與軌道對比都由 scripts/check-contrast.mjs 量過。
 export function ToggleTrack({ colorClass = "" }: { colorClass?: string }) {
   return (
     <div
-      className={`w-9 h-5 rounded-full bg-[var(--bg-elevated)] peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all after:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-[var(--bg-secondary)] transition-colors relative shrink-0 ${colorClass}`}
+      className={`w-9 h-5 rounded-full bg-[var(--toggle-off)] peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all after:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-[var(--bg-secondary)] transition-colors relative shrink-0 ${colorClass}`}
       style={{ "--tw-ring-color": "var(--accent-primary)" } as React.CSSProperties}
     />
   );
@@ -177,6 +179,9 @@ export function SliderInput({
   const [prevMax, setPrevMax] = useState(max);
   // 數字框打字途中的值（還沒送出）；null 代表沒有在打字，讀數就顯示目前的值
   const [draft, setDraft] = useState<number | null>(null);
+  // 按 −／+ 之後給螢幕閱讀器唸的一句話（焦點留在按鈕上，聽不到數字變成多少）。
+  // 只有按這一欄的按鈕才會改，載入劇本、拉滑桿、打字都不會觸發，所以不會一次唸出一串金額。
+  const [stepAnnouncement, setStepAnnouncement] = useState("");
   const decimals = getDecimalPlaces(step);
   const isMoney = isMoneyUnit(unit);
   const readingId = `${id}-reading`;
@@ -205,6 +210,11 @@ export function SliderInput({
     onChange(localValue);
   };
 
+  const announceStep = (newVal: number) => {
+    const reading = isMoney ? formatMoneyReading(newVal) : null;
+    setStepAnnouncement(`${label}：${reading ?? `${formatNumber(newVal, decimals)} ${unit}`}`);
+  };
+
   const handleIncrement = () => {
     const newVal = roundToDecimals(localValue + step, decimals);
     if (newVal > currentMax) {
@@ -212,12 +222,14 @@ export function SliderInput({
     }
     setLocalValue(newVal);
     onChange(newVal);
+    announceStep(newVal);
   };
 
   const handleDecrement = () => {
     const newVal = Math.max(min, roundToDecimals(localValue - step, decimals));
     setLocalValue(newVal);
     onChange(newVal);
+    announceStep(newVal);
   };
 
   // − / + 按鈕：44×44px 的實際按鈕（易讀標準：可點的東西 ≥ 44px），放在滑桿兩側。
@@ -297,6 +309,8 @@ export function SliderInput({
         </button>
       </div>
       {hint && <p className="text-xs mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>{hint}</p>}
+      {/* 只給螢幕閱讀器：按 −／+ 後唸「月支出：3 萬元」，含欄位名稱 */}
+      <span className="sr-only" aria-live="polite" aria-atomic="true">{stepAnnouncement}</span>
     </div>
   );
 }

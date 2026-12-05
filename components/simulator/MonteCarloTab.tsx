@@ -70,14 +70,16 @@ export default function MonteCarloTab({
               key={phase}
               type="button"
               aria-pressed={active}
-              className={`flex-1 min-h-11 py-2 px-2 rounded-lg text-sm leading-snug font-medium text-balance transition-all cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+              className={`flex-1 min-h-11 py-2 px-2 rounded-lg text-sm leading-snug text-balance transition-all cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                 active
-                  ? "bg-[var(--accent-primary-dim)] text-[var(--accent-primary)] border-[var(--border-accent)]"
-                  : "border-transparent hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--accent-primary-dim)] text-[var(--accent-primary)] border-[var(--accent-primary)] font-semibold"
+                  : "font-medium border-transparent hover:text-[var(--text-primary)]"
               }`}
               style={active ? undefined : { color: "var(--text-secondary)" }}
               onClick={() => updateMC("phase", phase)}
             >
+              {/* 和 ChoiceButtons 一樣：選中的那顆有「✓」和強調色邊框，不只靠淡底分辨 */}
+              {active && <span aria-hidden="true">✓ </span>}
               {label}
             </button>
           );
@@ -149,7 +151,7 @@ export default function MonteCarloTab({
         colorHex="#ef4444"
         checked={mcParams.isScenarioEnabled}
         onChange={(v) => updateMC("isScenarioEnabled", v)}
-        toggleColorClass="peer-checked:bg-red-500"
+        toggleColorClass="peer-checked:bg-[var(--toggle-on-red)]"
       />
 
       {mcParams.isScenarioEnabled && (
@@ -210,7 +212,7 @@ export default function MonteCarloTab({
         colorHex="#6366f1"
         checked={mcParams.isJumpEnabled}
         onChange={(v) => updateMC("isJumpEnabled", v)}
-        toggleColorClass="peer-checked:bg-indigo-500"
+        toggleColorClass="peer-checked:bg-[var(--toggle-on-indigo)]"
       />
 
       {mcParams.isJumpEnabled && (
@@ -247,7 +249,7 @@ export default function MonteCarloTab({
         colorHex="#10b981"
         checked={mcParams.isDynamic}
         onChange={(v) => updateMC("isDynamic", v)}
-        toggleColorClass="peer-checked:bg-emerald-500"
+        toggleColorClass="peer-checked:bg-[var(--toggle-on-emerald)]"
       />
 
       {mcParams.isDynamic && (

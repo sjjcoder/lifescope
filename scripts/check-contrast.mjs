@@ -281,7 +281,27 @@ const UNDER_ASSET_AREA = [...GLASS_ON_PAGE, { color: "--accent-primary", alpha: 
 const FAN_OUTER = [...GLASS_ON_PAGE, "--chart-band-outer"];
 const FAN_BOTH = [...FAN_OUTER, "--chart-band-inner"];
 
-/** 圖表的線條與參考線、開關圓鈕（圖形，≥ 3:1）：線條本身都不加透明度，底下疊的是它實際畫在上面的東西 */
+/**
+ * 開關（ToggleTrack）打開時的軌道顏色。元件裡用到的 --toggle-on-* 都要列在這裡（tests/contrast.test.ts 會掃原始碼比對），
+ * 每一種都量「白色圓鈕對軌道」與「軌道對卡片」。
+ */
+export const TOGGLE_ON_TOKENS = [
+  "--toggle-on-amber",
+  "--toggle-on-emerald",
+  "--toggle-on-pink",
+  "--toggle-on-blue",
+  "--toggle-on-red",
+  "--toggle-on-indigo",
+];
+
+// 「選一個」的按鈕（ChoiceButtons、市場假設 chip）實際放的底色：導覽列、手機選單、卡片
+const CHOICE_SURFACES = [
+  { name: "導覽列", layers: ["--bg-primary", "--bg-nav"] },
+  { name: "手機選單", layers: ["--bg-secondary"] },
+  { name: "卡片", layers: GLASS_ON_PAGE },
+];
+
+/** 圖表的線條與參考線、開關、選中的框與焦點框（圖形，≥ 3:1）：線條本身都不加透明度，底下疊的是它實際畫在上面的東西 */
 export const GRAPHIC_PAIRS = [
   { where: "圖表線：帳面淨資產、租屋、要達成目標的步調（卡片上）", fg: "--accent-primary", layers: GLASS_ON_PAGE },
   { where: "圖表線：投資帳戶總市值、買房、目標線、扇形外圈邊線（卡片上）", fg: "--accent-secondary", layers: GLASS_ON_PAGE },
@@ -300,8 +320,18 @@ export const GRAPHIC_PAIRS = [
   { where: "扇形圖 0 元參考線（卡片上）", fg: "--chart-zero", layers: GLASS_ON_PAGE },
   { where: "扇形圖 0 元參考線（外圈色帶上）", fg: "--chart-zero", layers: FAN_OUTER },
   { where: "扇形圖 0 元參考線（兩層色帶上）", fg: "--chart-zero", layers: FAN_BOTH },
-  // 開關（ToggleTrack）關閉時：白色圓鈕畫在 --bg-elevated 軌道上，圓鈕的位置就是開或關，要看得出來
-  { where: "開關關閉時，白色圓鈕在軌道上", fg: "#FFFFFF", layers: ["--bg-elevated"] },
+  // 開關（ToggleTrack）：圓鈕的位置就是開或關，所以白色圓鈕對軌道要看得出來；軌道對卡片也要看得出來（開關在哪、開了沒）。
+  // 開、關兩種狀態都量（以前只量關閉時的圓鈕，淺色主題打開的琥珀、翠綠開關整顆都不到 3:1 也沒抓到）。
+  { where: "開關關閉時，白色圓鈕在軌道上", fg: "#FFFFFF", layers: ["--toggle-off"] },
+  { where: "開關關閉時，軌道在卡片上", fg: "--toggle-off", layers: GLASS_ON_PAGE },
+  ...TOGGLE_ON_TOKENS.flatMap((token) => [
+    { where: `開關打開時，白色圓鈕在軌道上（${token}）`, fg: "#FFFFFF", layers: [token] },
+    { where: `開關打開時，軌道在卡片上（${token}）`, fg: token, layers: GLASS_ON_PAGE },
+  ]),
+  // 「選一個」的按鈕：選中那顆的邊框（--accent-primary）要從底色裡跳出來，不能只靠淡底分辨
+  ...CHOICE_SURFACES.map(({ name, layers }) => ({ where: `選中的按鈕邊框（${name}）`, fg: "--accent-primary", layers })),
+  // 市場假設等 chip 的鍵盤焦點框（2px --accent-primary 外框）
+  { where: "chip 按鈕的鍵盤焦點框（卡片上）", fg: "--accent-primary", layers: GLASS_ON_PAGE },
 ];
 
 // ---------- 計算 ----------
@@ -360,7 +390,7 @@ function printReport({ rows, lightDiffs }) {
     out.push(`    ${pass ? "OK " : "NG "} ${where}：深色最低 ${worstDark.dark.toFixed(2)}（${worstDark.fg}）、淺色最低 ${worstLight.light.toFixed(2)}（${worstLight.fg}）`);
   }
   out.push("");
-  out.push("4. 圖形：圖表線條（在卡片上，或在它實際蓋過的色帶／漸層上）與開關圓鈕");
+  out.push("4. 圖形：圖表線條（在卡片上，或在它實際蓋過的色帶／漸層上）、開關、選中的框與焦點框");
   for (const r of rows.filter((x) => x.kind === "graphic")) {
     out.push(`    ${r.pass ? "OK " : "NG "} ${r.where}：${r.fg}  ${fmt(r.dark)} / ${fmt(r.light)}`);
   }
