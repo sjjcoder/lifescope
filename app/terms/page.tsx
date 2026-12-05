@@ -42,7 +42,9 @@ export default function TermsOfServicePage() {
               <section>
                 <h2 className="text-lg font-semibold mb-2" style={{ color: "var(--text-primary)" }}>3. 資料準確性</h2>
                 <p className="leading-relaxed">
-                  「複利試算」、「目標回推」、「1,000 種未來試算（蒙地卡羅）」和「租屋或買房」都用了簡化的假設。
+                  本站四個分頁的試算，都用了簡化的假設。
+                  包括「複利試算」、「目標回推」和「租屋或買房」。
+                  「1,000 種未來試算（蒙地卡羅）」也一樣。
                   例如：通膨率固定不變、用統計分布模擬市場報酬。
                   也沒有算到意外支出，以及買賣房屋的交易成本。
                   部分分頁的結果下方有更詳細的說明，例如「這個試算怎麼算」。

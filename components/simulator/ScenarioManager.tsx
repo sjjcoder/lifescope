@@ -43,7 +43,8 @@ export default function ScenarioManager({
           className="input-field !py-2 flex-1 min-w-0"
           maxLength={20}
         />
-        <button type="button" onClick={handleSave} className="btn-accent min-h-11 !py-2 !px-4 text-base shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-[var(--bg-card)]">
+        {/* 次要按鈕：易讀標準 §2「每頁只有一個最主要的按鈕」。存檔是輔助功能，這兩個分頁的主要操作是拉滑桿 */}
+        <button type="button" onClick={handleSave} className="btn-secondary min-h-11 !py-2 !px-4 text-base shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-[var(--bg-card)]">
           存檔
         </button>
       </div>

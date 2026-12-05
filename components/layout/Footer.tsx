@@ -44,11 +44,13 @@ export default function Footer() {
           {/* Links */}
           <div>
             <h2 className="font-semibold text-base mb-2" style={{ color: "var(--text-primary)" }}>功能</h2>
+            {/* 用 Link 不用 <a>：試算頁本身也有這個頁尾，<a> 會整頁重新載入，使用者剛填的數字全部消失。
+                Link 只換網址的 ?tab=，試算頁會依它切分頁，並自己把畫面捲回最上面（見 app/simulator/page.tsx）。 */}
             <ul className="space-y-2">
-              <li><a href="/simulator" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.basic}</a></li>
-              <li><a href="/simulator?tab=goal" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.goal}</a></li>
-              <li><a href="/simulator?tab=mc" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.mc}</a></li>
-              <li><a href="/simulator?tab=housing" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.housing}</a></li>
+              <li><Link href="/simulator" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.basic}</Link></li>
+              <li><Link href="/simulator?tab=goal" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.goal}</Link></li>
+              <li><Link href="/simulator?tab=mc" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.mc}</Link></li>
+              <li><Link href="/simulator?tab=housing" className={footerLinkClass} style={footerLinkStyle}>{TAB_LABELS.housing}</Link></li>
             </ul>
           </div>
 
@@ -105,7 +107,7 @@ export default function Footer() {
               {/* 易讀標準 §3：一句話不超過 40 字 */}
               本工具由開發者在業餘時間獨立製作，是網頁前端技術的實作練習。本站完全非營利，不收使用費，也沒有付費牆。
               <strong style={{ color: "var(--text-primary)" }}>不放任何廣告、聯盟推薦或第三方商業連結，也不接受贊助。</strong>
-              開發者不因任何使用行為獲得報酬。發現錯誤、有改進建議或想交流技術，歡迎在 GitHub Issue 留言。
+              開發者不因任何使用行為獲得報酬。發現錯誤、有改進建議或想交流技術，都歡迎留言。留言請到 GitHub 的問題回報頁（Issue）。
             </p>
           </div>
 

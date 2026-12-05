@@ -5,6 +5,8 @@
 // 政策來源：Scope 免費小工具的「授權與供應鏈政策」。
 // - 允許：下方 ALLOWED。SPDX 的 OR 只要有一個選項被允許就算通過；AND 要每一項都被允許。
 // - 有條件允許：下方 CONDITIONAL，每一項都寫明理由與條件，條件不成立就失敗。
+// - 例外條款（WITH）：只接受下方 ALLOWED_EXCEPTIONS 裡「只多給權利」的例外，而且主授權本身也要被允許。
+//   其他例外（例如 Commons-Clause、LicenseRef-* 自訂條款）可能是加限制，一律失敗。
 // - 其他（GPL、AGPL、SSPL、NC、授權不明或沒寫）一律失敗。
 //
 // 檢查範圍分兩段：
@@ -36,6 +38,13 @@ const ALLOWED = [
   "PSF-2.0",
   "MIT-CMU",
   "HPND",
+];
+
+// 允許的例外條款（SPDX exception 識別碼，比對時不分大小寫）。
+// 只放「只多給權利、不加任何限制」的例外。要新增前，先讀過條款全文確認這一點；
+// Commons-Clause 這類名字像例外、實際上是禁止販售的限制條款，不能放進來。
+const ALLOWED_EXCEPTIONS = [
+  "LLVM-exception", // Apache-2.0 的例外：編譯產物不必附授權聲明
 ];
 
 // 有條件允許：只有符合 match 的套件，才額外接受 extraLicenses 裡的授權。
@@ -131,13 +140,26 @@ function parseExpression(text) {
       throw new Error(`這裡不該出現 ${token}`);
     }
     pos += 1;
-    // 例外條款（WITH）只會多給權利，不會多加限制，所以只看主授權。
+    const id = token.replace(/\+$/, "");
+    // 例外條款（WITH）：SPDX 正式清單裡的例外只多給權利，但 npm 上也有人寫 Commons-Clause、LicenseRef-* 這類加限制的條款。
+    // 所以把例外記下來，交給 evaluate() 比對 ALLOWED_EXCEPTIONS。WITH 後面接運算子或括號是格式錯誤，視為授權不明。
     if (isOp(peek(), "WITH")) {
       pos += 1;
-      if (peek() === undefined || peek() === "(" || peek() === ")") throw new Error("WITH 後面缺少例外條款");
+      const exception = peek();
+      if (
+        exception === undefined ||
+        exception === "(" ||
+        exception === ")" ||
+        isOp(exception, "AND") ||
+        isOp(exception, "OR") ||
+        isOp(exception, "WITH")
+      ) {
+        throw new Error("WITH 後面缺少例外條款");
+      }
       pos += 1;
+      return { id, exception };
     }
-    return { id: token.replace(/\+$/, "") };
+    return { id };
   }
 
   const tree = parseOr();
@@ -146,7 +168,11 @@ function parseExpression(text) {
 }
 
 function evaluate(tree, allowedLower) {
-  if (tree.id !== undefined) return allowedLower.has(tree.id.toLowerCase());
+  if (tree.id !== undefined) {
+    // 例外不在清單裡就不通過，不管主授權是什麼（有條件允許的 extra 也不會放寬例外）
+    if (tree.exception !== undefined && !ALLOWED_EXCEPTIONS_LOWER.has(tree.exception.toLowerCase())) return false;
+    return allowedLower.has(tree.id.toLowerCase());
+  }
   if (tree.op === "OR") return tree.terms.some((term) => evaluate(term, allowedLower));
   return tree.terms.every((term) => evaluate(term, allowedLower));
 }
@@ -156,6 +182,7 @@ function toLowerSet(list) {
 }
 
 const ALLOWED_LOWER = toLowerSet(ALLOWED);
+const ALLOWED_EXCEPTIONS_LOWER = toLowerSet(ALLOWED_EXCEPTIONS);
 
 /**
  * @param {string} expression SPDX 授權運算式

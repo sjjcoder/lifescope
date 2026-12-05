@@ -1,18 +1,24 @@
-# 每次 push 與 PR 都跑：lint、型別檢查、單元測試、授權檢查、建置。
+# push 到 main、每個 PR、或手動觸發時跑：lint、型別檢查、單元測試、
+# 前後端計算對數（TS 與 Python）、授權檢查、文字對比檢查、建置。
 # 只需要讀 repo，不需要任何金鑰或環境變數（蒙地卡羅在瀏覽器計算）。
 # 建置時 next/font 會下載 Inter 字型來自託管，所以 build 這一步需要連網（GitHub 的 runner 可以）。
 name: CI
 
+# push 只看 main：同 repo 分支開的 PR 已經由 pull_request 跑過，不用每次推送跑兩遍。
+# 沒有開 PR 的分支要驗證時，到 Actions 頁面用 workflow_dispatch 手動跑。
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# 同一個 PR 有新推送時取消舊的那輪；main 不取消，每個合併進來的 commit 都要有完整的檢查結果。
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   verify:
@@ -35,5 +41,10 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # 離線 PDF 工具的 Python 引擎（backend/report/engine.py）要和網站的 lib/calculator.ts 算出一樣的數字。
+      # 只比對確定性試算，不需要 numpy（engine.py 只在跑蒙地卡羅時才載入它），所以直接用 runner 內建的 python3；
+      # 腳本用 PATH 上的 node（上面 setup-node 裝的 Node 24）直接載入 .ts。
+      - run: python3 backend/report/test_engine_parity.py
       - run: npm run check:licenses
+      - run: npm run check:contrast
       - run: npm run build
