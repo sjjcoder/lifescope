@@ -18,7 +18,7 @@ export default function Footer() {
           <div>
             <div className="flex items-center gap-2 mb-3">
               <div className="w-7 h-7 rounded-lg flex items-center justify-center text-sm" style={{ background: "var(--gradient-button)" }}>
-                <span className="font-bold" style={{ color: "var(--bg-primary)" }}>L</span>
+                <span className="font-bold" style={{ color: "var(--text-on-gradient)" }}>L</span>
               </div>
               <span className="font-bold text-base" style={{ color: "var(--text-primary)" }}>
                 Life<span style={{ color: "var(--accent-primary)" }}>Scope</span>

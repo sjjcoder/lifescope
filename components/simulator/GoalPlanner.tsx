@@ -190,7 +190,7 @@ export function GoalPlannerResults({
             <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>第一年每月至少要投資</p>
             <p className="text-xs" style={{ color: "var(--text-secondary)" }}>（假設年化報酬率 {currentReturn}%{growthNote}）</p>
           </div>
-          <p className="text-xl font-bold mt-2 text-emerald-400">
+          <p className="text-xl font-bold mt-2" style={{ color: "var(--text-success)" }}>
             {requiredMonthly > 0 ? `${formatNumber(requiredMonthly)} 元` : "0 元（現有資產已經夠了）"}
           </p>
           <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
@@ -203,7 +203,7 @@ export function GoalPlannerResults({
             <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>需要的年化報酬率</p>
             <p className="text-xs" style={{ color: "var(--text-secondary)" }}>（假設每月投入 {formatNumber(currentInvestment)} 元{growthNote}）</p>
           </div>
-          <p className="text-xl font-bold mt-2 text-blue-400">
+          <p className="text-xl font-bold mt-2" style={{ color: "var(--text-info)" }}>
             {requiredReturn !== null ? `${requiredReturn}%` : "超過 100%（目標可能太高）"}
           </p>
           <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
@@ -216,7 +216,7 @@ export function GoalPlannerResults({
             <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>照現在的步調，要幾年</p>
             <p className="text-xs" style={{ color: "var(--text-secondary)" }}>（月投資 {formatNumber(currentInvestment)} 元、報酬率 {currentReturn}%{growthNote}）</p>
           </div>
-          <p className="text-xl font-bold mt-2 text-amber-400">
+          <p className="text-xl font-bold mt-2" style={{ color: "var(--text-warning)" }}>
             {requiredYears !== null ? `${requiredYears} 年` : "超過 100 年（目標可能太高）"}
           </p>
           <p className="text-sm mt-1" style={{ color: "var(--text-primary)" }}>

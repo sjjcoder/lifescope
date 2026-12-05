@@ -39,7 +39,7 @@ export default function LeverageBlock({
 
       {isLeverageEnabled && (
         <InfoBox colorHex="#3b82f6" dashed>
-          <div className="p-3 mb-5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-sm leading-relaxed text-amber-300">
+          <div className="p-3 mb-5 rounded-lg bg-[var(--bg-warning-soft)] border border-amber-500/20 text-sm leading-relaxed" style={{ color: "var(--text-warning)" }}>
             ⚠️ <b>提醒：</b>每月要還的本金和利息，會先從「月投資額」扣掉。不夠扣時，會賣掉部分投資來還。
           </div>
           <SliderInput id="leverageAmount" label="借多少錢" value={basicParams.leverageAmount || 0} onChange={(v) => updateBasic("leverageAmount", v)} min={0} max={20000000} step={100000} unit="元" />
@@ -48,7 +48,7 @@ export default function LeverageBlock({
           <SliderInput id="leverageRecurYears" label="每幾年借回原額" value={basicParams.leverageRecurYears || 0} onChange={(v) => updateBasic("leverageRecurYears", v)} min={0} max={10} step={1} unit="年" hint="0 代表不續借。設成 3，就是每 3 年把貸款借回原本的金額。" />
 
           {(basicParams.leverageAmount || 0) > 0 && (basicParams.leverageYears || 0) > 0 && (
-            <div className="mt-5 p-3 rounded-lg text-sm font-medium flex flex-wrap gap-x-2 justify-between items-center bg-blue-500/10 text-blue-300">
+            <div className="mt-5 p-3 rounded-lg text-sm font-medium flex flex-wrap gap-x-2 justify-between items-center bg-[var(--bg-info-soft)]" style={{ color: "var(--text-info)" }}>
               <span>💡 每月要還本金加利息：</span>
               <span className="text-base font-bold">約 {formatNumber(computedMonthlyLoan)} 元</span>
             </div>

@@ -10,6 +10,21 @@ export interface CustomEvent {
   isInsurable?: boolean;
 }
 
+/**
+ * 這個事件在第 year 年有沒有發生（calculateProjection 與圖表的「用表格看」共用同一個規則）：
+ * 1. 單次事件：year === 當年
+ * 2. 收入中斷型事件：年份落在 [year, year + duration - 1] 之間
+ */
+export function isEventActiveInYear(e: Pick<CustomEvent, "year" | "type" | "duration">, year: number): boolean {
+  if (!e.type || e.type === "one-time") {
+    return e.year === year;
+  } else if (e.type === "interruption") {
+    const duration = e.duration || 1;
+    return year >= e.year && year < e.year + duration;
+  }
+  return false;
+}
+
 export interface BasicParams {
   currentAssets: number;      // 現有資產 (TWD)
   monthlyIncome: number;      // 月收入
@@ -216,18 +231,7 @@ export function calculateProjection(params: BasicParams): YearlyData[] {
     // 計算當年發生的事件
     let eventTotal = 0;
     if (isEventsEnabled) {
-      // 篩選出在當年發生的所有事件：
-      // 1. 單次事件：year === 當年
-      // 2. 收入中斷型事件：年份落在 [year, year + duration - 1] 之間
-      const activeEvents = customEvents.filter(e => {
-        if (!e.type || e.type === "one-time") {
-          return e.year === year;
-        } else if (e.type === "interruption") {
-          const duration = e.duration || 1;
-          return year >= e.year && year < e.year + duration;
-        }
-        return false;
-      });
+      const activeEvents = customEvents.filter(e => isEventActiveInYear(e, year));
 
       for (const ev of activeEvents) {
         let impact = ev.amount;

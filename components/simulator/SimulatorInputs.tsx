@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useId, useState } from "react";
+import { formatMoneyReading } from "@/lib/money";
+import { snapToRange } from "@/lib/slider";
 
 // 格式化完整數字（帶千分位）。decimals > 0 時保留該位數的小數（供 step 為小數的欄位，如摩擦損耗 0.1% 使用）。
 export function formatNumber(num: number, decimals: number = 0): string {
@@ -32,25 +34,60 @@ function parseFormattedNumber(raw: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+// 打字途中的內容轉成數字：空白或不是數字時回傳 NaN（讀數會顯示「請輸入數字」，而不是假裝成 0）
+function parseDraftNumber(raw: string): number {
+  const cleaned = raw.replace(/,/g, "").trim();
+  return cleaned === "" ? NaN : Number(cleaned);
+}
+
+/** 單位是「元」的欄位要在下方顯示「= 1,250 萬元」的白話讀數 */
+function isMoneyUnit(unit: string): boolean {
+  return unit === "元";
+}
+
+/**
+ * 金額欄位下方的即時讀數，例如「= 1,250 萬元」，打字或拉滑桿時跟著變。
+ * aria-live="polite"：螢幕閱讀器在使用者停下來的空檔唸出新的讀數，不會打斷正在唸的內容。
+ */
+export function MoneyReading({ amount, id, className = "" }: { amount: number; id?: string; className?: string }) {
+  const reading = formatMoneyReading(amount);
+  return (
+    <p
+      id={id}
+      aria-live="polite"
+      aria-atomic="true"
+      className={`text-sm number-display ${className}`}
+      style={{ color: "var(--text-secondary)" }}
+    >
+      {reading === null ? "請輸入數字" : `= ${reading}`}
+    </p>
+  );
+}
+
 // 千分位數字輸入框：編輯中顯示原始數字（方便打字、貼上），失焦/送出才格式化成千分位顯示。
 // 用 type="text" + inputMode="decimal"，兼顧手機數字鍵盤與逗號顯示（原生 type="number" 無法顯示逗號）。
+// onDraftChange：打字途中每次變動都回報目前的數字（給下方的「萬／億」讀數用）；送出後回報 null。
 function FormattedNumberInput({
   value,
   onCommit,
+  onDraftChange,
   className,
   min,
   max,
   decimals = 0,
   ariaLabel,
+  ariaDescribedBy,
   id,
 }: {
   value: number;
   onCommit: (v: number) => void;
+  onDraftChange?: (draft: number | null) => void;
   className?: string;
   min?: number;
   max?: number;
   decimals?: number;
   ariaLabel?: string;
+  ariaDescribedBy?: string;
   id?: string;
 }) {
   const [text, setText] = useState(formatNumber(value, decimals));
@@ -70,6 +107,7 @@ function FormattedNumberInput({
     if (min !== undefined && n < min) n = min;
     if (max !== undefined && n > max) n = max;
     setText(formatNumber(n, decimals));
+    onDraftChange?.(null);
     onCommit(n);
   };
 
@@ -79,12 +117,16 @@ function FormattedNumberInput({
       inputMode="decimal"
       id={id}
       aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       value={text}
       onFocus={() => {
         setIsEditing(true);
         setText(String(parseFormattedNumber(text)));
       }}
-      onChange={(e) => setText(e.target.value)}
+      onChange={(e) => {
+        setText(e.target.value);
+        onDraftChange?.(parseDraftNumber(e.target.value));
+      }}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
@@ -133,7 +175,15 @@ export function SliderInput({
   const [currentMax, setCurrentMax] = useState(max);
   const [prevValue, setPrevValue] = useState(value);
   const [prevMax, setPrevMax] = useState(max);
+  // 數字框打字途中的值（還沒送出）；null 代表沒有在打字，讀數就顯示目前的值
+  const [draft, setDraft] = useState<number | null>(null);
   const decimals = getDecimalPlaces(step);
+  const isMoney = isMoneyUnit(unit);
+  const readingId = `${id}-reading`;
+  // 滑桿只能停在 min + n × step，瀏覽器會把 localValue 對齊過去。滑桿的 value 與 aria-valuetext 都用對齊後的值，
+  // 螢幕閱讀器唸的就是滑桿真正的位置（數字框和試算仍用使用者打的精確金額 localValue）
+  const sliderValue = snapToRange(localValue, min, currentMax, step);
+  const moneyText = isMoney ? formatMoneyReading(sliderValue) : null;
 
   // 外部 props 變動（例如載入劇本、其他頁籤改了同一個值）時同步局部狀態。
   // 用「記住上一次 props」在 render 期間調整，而不是 useEffect，避免多一輪 render 與畫面閃動。
@@ -196,7 +246,9 @@ export function SliderInput({
               if (v > currentMax) setCurrentMax(Math.ceil(v * 1.5));
               onChange(v < min ? min : v);
             }}
+            onDraftChange={isMoney ? setDraft : undefined}
             ariaLabel={label}
+            ariaDescribedBy={isMoney ? readingId : undefined}
             min={min}
             decimals={decimals}
             className="input-field text-right !w-32 !py-1 !px-2 number-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
@@ -204,6 +256,8 @@ export function SliderInput({
           <span className="text-sm shrink-0 min-w-5" style={{ color: "var(--text-secondary)" }}>{unit}</span>
         </div>
       </div>
+      {/* 金額的白話讀數，緊貼在數字框下方（例如「= 1,250 萬元」），打字、拉滑桿、按 −／+ 都會跟著變 */}
+      {isMoney && <MoneyReading id={readingId} amount={draft ?? localValue} className="text-right -mt-1 mb-2" />}
       {/* 第二列：− 滑桿 + */}
       <div className="flex items-center gap-2">
         <button
@@ -219,7 +273,9 @@ export function SliderInput({
           type="range"
           id={id}
           aria-label={label}
-          value={localValue}
+          // 金額滑桿讓螢幕閱讀器唸「1,250 萬元」，而不是一長串數字
+          aria-valuetext={moneyText ?? undefined}
+          value={sliderValue}
           onChange={handleRangeChange}
           onMouseUp={handleRangeCommit}
           onTouchEnd={handleRangeCommit}
@@ -303,6 +359,9 @@ export function CompactInput({
   explain?: React.ReactNode;
 }) {
   const inputId = useId();
+  const readingId = `${inputId}-reading`;
+  const isMoney = isMoneyUnit(unit);
+  const [draft, setDraft] = useState<number | null>(null);
   return (
     <div>
       {/* 「？」按鈕（44px）就在輸入框正上方，兩者之間留 8px（mb-2），避免點錯 */}
@@ -315,6 +374,8 @@ export function CompactInput({
           id={inputId}
           value={value}
           onCommit={onChange}
+          onDraftChange={isMoney ? setDraft : undefined}
+          ariaDescribedBy={isMoney ? readingId : undefined}
           min={min}
           max={max}
           decimals={getDecimalPlaces(step)}
@@ -322,6 +383,7 @@ export function CompactInput({
         />
         <span className="text-sm shrink-0 min-w-4" style={{ color: "var(--text-secondary)" }}>{unit}</span>
       </div>
+      {isMoney && <MoneyReading id={readingId} amount={draft ?? value} className="text-right mt-1" />}
     </div>
   );
 }
@@ -375,7 +437,7 @@ export function SubSectionHeader({
       {onChange ? (
         // 整列包在同一個 <label> 裡：點文字、色點或開關都會原生觸發 checkbox，
         // 不用另外寫 onClick，也不會有「外層點擊 + 內層 checkbox」疊加雙重觸發的風險。
-        <label className="flex items-center justify-between gap-3 min-h-11 cursor-pointer select-none -m-2 p-2 rounded-lg transition-colors hover:bg-white/[0.03]">
+        <label className="flex items-center justify-between gap-3 min-h-11 cursor-pointer select-none -m-2 p-2 rounded-lg transition-colors hover:bg-[var(--bg-hover)]">
           <input
             type="checkbox"
             className="sr-only peer"
@@ -406,12 +468,17 @@ export function InfoBox({
   dashed?: boolean;
   className?: string;
 }) {
+  // 十六進位色直接加透明度（#rrggbb08 ≈ 3%、#rrggbb30 ≈ 19%）；傳進來的是 CSS 變數（例如 var(--accent-warning)）時
+  // 不能這樣接字串，改用 color-mix 算出同樣的淡色（舊瀏覽器不支援時只是少了淡底，字的顏色不受影響）。
+  const isHex = colorHex.startsWith("#");
+  const tint = isHex ? `${colorHex}08` : `color-mix(in srgb, ${colorHex} 3%, transparent)`;
+  const edge = isHex ? `${colorHex}30` : `color-mix(in srgb, ${colorHex} 19%, transparent)`;
   return (
     <div
       className={`p-3.5 rounded-xl mb-4 ${className}`}
       style={{
-        background: `${colorHex}08`,
-        border: `1px ${dashed ? "dashed" : "solid"} ${colorHex}30`,
+        background: tint,
+        border: `1px ${dashed ? "dashed" : "solid"} ${edge}`,
       }}
     >
       {children}

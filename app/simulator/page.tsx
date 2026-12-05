@@ -278,7 +278,7 @@ function SimulatorContent() {
         scenarioEvents = activeScenario?.id === "custom"
           ? (startYear > 0 ? [{ year: startYear, drop: mcParams.blackSwanDrop }] : [])
           : (startYear > 0 ? (activeScenario?.events.map(ev => ({ year: startYear + ev.year, drop: ev.drop })) || []) : []);
-        // 落在模擬期之外的事件直接丟掉，避免被後端夾到最後一年憑空製造崩盤
+        // 落在模擬期之外的事件直接丟掉，不送進試算引擎（lib/montecarlo.ts 的 buildCrashMap 也會忽略它們，不會夾到最後一年）
         scenarioEvents = scenarioEvents.filter(ev => ev.year >= 1 && ev.year <= basicParams.investmentYears);
       }
 
@@ -786,7 +786,7 @@ function SimulatorContent() {
                         {isLoadingMC ? "正在試算 1,000 種未來…" : `🚀 ${MC_RUN_BUTTON_LABEL}`}
                       </button>
                       {mcError && (
-                        <div role="alert" className="mt-4 px-4 py-2.5 rounded-lg text-sm" style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", color: "#f87171" }}>
+                        <div role="alert" className="mt-4 px-4 py-2.5 rounded-lg text-sm" style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", color: "var(--text-danger)" }}>
                           ⚠️ {mcError}
                         </div>
                       )}
@@ -794,21 +794,21 @@ function SimulatorContent() {
                   ) : (
                     <div className="space-y-6">
                       {isMcStale && (
-                        <div role="status" className="px-4 py-2.5 rounded-lg text-sm flex flex-wrap items-center justify-between gap-3" style={{ background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.3)", color: "#fbbf24" }}>
+                        <div role="status" className="px-4 py-2.5 rounded-lg text-sm flex flex-wrap items-center justify-between gap-3" style={{ background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.3)", color: "var(--text-warning)" }}>
                           <span>⚠️ 數字改過了，下面的結果還是用舊的數字算的。</span>
                           <button
                             type="button"
                             onClick={runMonteCarlo}
                             disabled={isLoadingMC}
                             aria-busy={isLoadingMC}
-                            className="shrink-0 min-h-11 px-2 font-semibold underline underline-offset-2 cursor-pointer disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+                            className="shrink-0 min-h-11 px-2 font-semibold underline underline-offset-2 cursor-pointer disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-warning)] rounded"
                           >
                             {isLoadingMC ? "正在重新試算…" : "用新的數字重算"}
                           </button>
                         </div>
                       )}
                       {mcError && (
-                        <div role="alert" className="px-4 py-2.5 rounded-lg text-sm" style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", color: "#f87171" }}>
+                        <div role="alert" className="px-4 py-2.5 rounded-lg text-sm" style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", color: "var(--text-danger)" }}>
                           ⚠️ {mcError}
                         </div>
                       )}
@@ -831,7 +831,7 @@ function SimulatorContent() {
                               1,000 種情況裡，錢一直沒有用完的占幾成。也叫「成功率」。100% 減掉它，就是錢提早用完的機率。
                             </ExplainToggle>
                           </div>
-                          <p className="relative text-4xl font-bold" style={{ color: mcResult.successRate > 90 ? 'var(--accent-success)' : mcResult.successRate > 70 ? 'var(--accent-warning)' : '#f87171' }}>
+                          <p className="relative text-4xl font-bold" style={{ color: mcResult.successRate > 90 ? 'var(--accent-success)' : mcResult.successRate > 70 ? 'var(--accent-warning)' : 'var(--text-danger)' }}>
                             {mcResult.successRate}%
                           </p>
                           <p className="relative text-sm mt-2" style={{ color: "var(--text-secondary)" }}>
@@ -855,7 +855,7 @@ function SimulatorContent() {
                               1,000 種結果裡最差的一成（P10）。大約只有 100 種情況比這個數字還差，例如連續下跌又遇到突發大跌。
                             </ExplainToggle>
                           </div>
-                          <p className="text-3xl font-bold text-red-400">
+                          <p className="text-3xl font-bold" style={{ color: "var(--text-danger)" }}>
                             {formatTWD(mcLast?.p10 ?? 0)}
                           </p>
                           <p className="text-sm mt-2" style={{ color: "var(--text-secondary)" }}>最差一成的情況，第 {mcLast?.year ?? basicParams.investmentYears} 年</p>

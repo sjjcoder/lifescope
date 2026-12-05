@@ -1,12 +1,30 @@
 @import "tailwindcss";
 
+/* ===== 顏色：深色（預設）與淺色兩套，變數名稱完全一樣 =====
+   選哪一套：
+   - 使用者在導覽列選了「深色」或「淺色」→ <html data-theme="dark|light">（app/layout.tsx 的 inline script 在畫面出現前就設好）。
+   - 選「跟隨系統」或從沒選過 → 沒有 data-theme，看作業系統的 prefers-color-scheme（下面的 @media）。
+   - 列印一律用淺色。
+   淺色那一套寫了三次（系統偏好淺色的 @media 裡一次、[data-theme="light"] 一次、@media print 一次），三段必須一模一樣。
+   改顏色後跑 npm test：tests/contrast.test.ts 會檢查三段是否一致，並用 WCAG 公式量每一組「文字／底色」都 ≥ 4.5:1
+   （清單與算法在 scripts/check-contrast.mjs，npm run check:contrast 會印出完整對照表）。 */
 :root {
+  color-scheme: dark;
+
   /* Brand Colors - Deep Finance Dark Theme */
   --bg-primary: #0B0F1A;
   --bg-secondary: #111827;
   --bg-card: #1a2332;
   --bg-card-hover: #212d3f;
+  /* --bg-elevated 不放字，只畫開關與滑桿的軌道、捲軸。開關關閉時白色圓鈕就在它上面，兩套主題都要 ≥ 3:1
+     （淺色原本的 #CBD5E1 只有 1.5:1，圓鈕幾乎看不見；scripts/check-contrast.mjs 的圖表線條段有量）。 */
   --bg-elevated: #243044;
+  /* 半透明的底：毛玻璃卡片、固定在上方的導覽列、圖表提示框、事件卡片內層、滑鼠移上去的底色 */
+  --bg-glass: rgba(26, 35, 50, 0.8);
+  --bg-nav: rgba(11, 15, 26, 0.85);
+  --bg-tooltip: rgba(26, 35, 50, 0.95);
+  --bg-inset: rgba(0, 0, 0, 0.2);
+  --bg-hover: rgba(255, 255, 255, 0.06);
 
   /* Accent - Vibrant Teal/Cyan */
   --accent-primary: #00D4AA;
@@ -19,10 +37,13 @@
   --accent-danger: #EF4444;
   --accent-success: #10B981;
 
-  /* Gradients */
-  --gradient-hero: linear-gradient(135deg, #00D4AA 0%, #3B82F6 50%, #8B5CF6 100%);
+  /* Gradients。--gradient-hero 只用在大標題的漸層字：尾端原本是 #3B82F6、#8B5CF6，
+     在首頁背景光暈上只有 3.1~3.6:1，改成同色系亮一階的 #60A5FA、#A78BFA 後 ≥ 4.8:1。 */
+  --gradient-hero: linear-gradient(135deg, #00D4AA 0%, #60A5FA 50%, #A78BFA 100%);
   --gradient-card: linear-gradient(145deg, rgba(0,212,170,0.08) 0%, rgba(59,130,246,0.08) 100%);
+  /* 主要按鈕（亮綠漸層）兩套主題都一樣，上面的字固定用深色 --text-on-gradient */
   --gradient-button: linear-gradient(135deg, #00D4AA 0%, #00B894 100%);
+  --text-on-gradient: #0B0F1A;
 
   /* Text */
   --text-primary: #F1F5F9;
@@ -32,6 +53,30 @@
      易讀標準：不准用 opacity 把文字變淡，要淡就用這個顏色。 */
   --text-muted: #8695AB;
   --text-accent: #00D4AA;
+  /* 有意義的彩色字（錯誤、提醒、收入／支出、各區塊的強調色）。不要在元件裡寫 text-red-400 這類固定色：
+     淺色主題下它們在白底上都不到 4.5:1。 */
+  --text-danger: #F87171;
+  --text-warning: #FBBF24;
+  --text-success: #34D399;
+  --text-info: #93C5FD;
+  --text-pink: #F9A8D4;
+  --text-violet: #C4B5FD;
+
+  /* 圖表專用：線條與色帶。扇形圖的中位線與內圈邊線畫在色帶上面，用比 --accent-primary 亮的青綠，
+     在色帶上才有 3:1 以上（--accent-primary 在色帶上只有 2.7:1）。0 元參考線可能穿過色帶，
+     用淡紅色（--accent-danger 在色帶上只有 1.4:1）。 */
+  --chart-amber: #F59E0B;
+  --chart-band-outer: rgba(96, 165, 250, 0.18);
+  --chart-band-inner: rgba(0, 212, 170, 0.42);
+  --chart-median: #99F6E4;
+  --chart-zero: #FECACA;
+
+  /* 彩色淡底（上面放同色系的字）：刪除按鈕、提醒框。不要用 Tailwind 的 bg-red-500/20 這類寫法，
+     Tailwind 4 的調色盤和這裡量的顏色不同，對比檢查會量錯。 */
+  --bg-danger-soft: rgba(239, 68, 68, 0.2);
+  --bg-danger-soft-hover: rgba(239, 68, 68, 0.3);
+  --bg-warning-soft: rgba(245, 158, 11, 0.1);
+  --bg-info-soft: rgba(59, 130, 246, 0.1);
 
   /* Borders */
   --border-subtle: rgba(148, 163, 184, 0.1);
@@ -47,6 +92,155 @@
 
   /* 內文字級（Scope 易讀標準 v1）：手機 17px，平板以上 18px */
   --fs-body: 1.0625rem;
+}
+
+/* 淺色（第 1 份）：作業系統偏好淺色，而且使用者沒有指定深色 */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg-primary: #F7F9FC;
+    --bg-secondary: #EDF1F7;
+    --bg-card: #FFFFFF;
+    --bg-card-hover: #F3F6FA;
+    --bg-elevated: #7F8EA3;
+    --bg-glass: rgba(255, 255, 255, 0.92);
+    --bg-nav: rgba(247, 249, 252, 0.92);
+    --bg-tooltip: rgba(255, 255, 255, 0.97);
+    --bg-inset: rgba(15, 23, 42, 0.04);
+    --bg-hover: rgba(15, 23, 42, 0.06);
+    --accent-primary: #0B6158;
+    --accent-primary-dim: rgba(13, 148, 136, 0.12);
+    --accent-secondary: #1D4ED8;
+    --accent-secondary-dim: rgba(37, 99, 235, 0.1);
+    --accent-warning: #9A3F07;
+    --accent-danger: #DC2626;
+    --accent-success: #066B4D;
+    --gradient-hero: linear-gradient(135deg, #0B6158 0%, #1D4ED8 50%, #6D28D9 100%);
+    --gradient-card: linear-gradient(145deg, rgba(13,148,136,0.06) 0%, rgba(37,99,235,0.06) 100%);
+    --text-primary: #0F172A;
+    --text-secondary: #334155;
+    --text-muted: #475569;
+    --text-accent: #0B6158;
+    --text-danger: #A61B1B;
+    --text-warning: #9A3F07;
+    --text-success: #066B4D;
+    --text-info: #1D4ED8;
+    --text-pink: #BE185D;
+    --text-violet: #6D28D9;
+    --chart-amber: #A3470A;
+    --chart-band-outer: rgba(29, 78, 216, 0.14);
+    --chart-band-inner: rgba(11, 97, 88, 0.26);
+    --chart-median: #0B6158;
+    --chart-zero: #A61B1B;
+    --bg-danger-soft: rgba(239, 68, 68, 0.12);
+    --bg-danger-soft-hover: rgba(239, 68, 68, 0.18);
+    --border-subtle: rgba(15, 23, 42, 0.12);
+    --border-accent: rgba(11, 97, 88, 0.45);
+    --border-chip: rgba(51, 65, 85, 0.45);
+    --bg-chip: rgba(15, 23, 42, 0.03);
+    --shadow-card: 0 2px 12px rgba(15, 23, 42, 0.08);
+    --shadow-glow: 0 0 24px rgba(11, 97, 88, 0.12);
+    --shadow-button: 0 4px 15px rgba(0, 184, 148, 0.25);
+  }
+}
+
+/* 淺色（第 2 份）：使用者在導覽列選了「淺色」。內容必須和上面那份一模一樣 */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-primary: #F7F9FC;
+  --bg-secondary: #EDF1F7;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F3F6FA;
+  --bg-elevated: #7F8EA3;
+  --bg-glass: rgba(255, 255, 255, 0.92);
+  --bg-nav: rgba(247, 249, 252, 0.92);
+  --bg-tooltip: rgba(255, 255, 255, 0.97);
+  --bg-inset: rgba(15, 23, 42, 0.04);
+  --bg-hover: rgba(15, 23, 42, 0.06);
+  --accent-primary: #0B6158;
+  --accent-primary-dim: rgba(13, 148, 136, 0.12);
+  --accent-secondary: #1D4ED8;
+  --accent-secondary-dim: rgba(37, 99, 235, 0.1);
+  --accent-warning: #9A3F07;
+  --accent-danger: #DC2626;
+  --accent-success: #066B4D;
+  --gradient-hero: linear-gradient(135deg, #0B6158 0%, #1D4ED8 50%, #6D28D9 100%);
+  --gradient-card: linear-gradient(145deg, rgba(13,148,136,0.06) 0%, rgba(37,99,235,0.06) 100%);
+  --text-primary: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --text-accent: #0B6158;
+  --text-danger: #A61B1B;
+  --text-warning: #9A3F07;
+  --text-success: #066B4D;
+  --text-info: #1D4ED8;
+  --text-pink: #BE185D;
+  --text-violet: #6D28D9;
+  --chart-amber: #A3470A;
+  --chart-band-outer: rgba(29, 78, 216, 0.14);
+  --chart-band-inner: rgba(11, 97, 88, 0.26);
+  --chart-median: #0B6158;
+  --chart-zero: #A61B1B;
+  --bg-danger-soft: rgba(239, 68, 68, 0.12);
+  --bg-danger-soft-hover: rgba(239, 68, 68, 0.18);
+  --border-subtle: rgba(15, 23, 42, 0.12);
+  --border-accent: rgba(11, 97, 88, 0.45);
+  --border-chip: rgba(51, 65, 85, 0.45);
+  --bg-chip: rgba(15, 23, 42, 0.03);
+  --shadow-card: 0 2px 12px rgba(15, 23, 42, 0.08);
+  --shadow-glow: 0 0 24px rgba(11, 97, 88, 0.12);
+  --shadow-button: 0 4px 15px rgba(0, 184, 148, 0.25);
+}
+
+/* 淺色（第 3 份）：列印。紙是白的，選了「深色」的人印出來也用淺色那一套（瀏覽器預設不印背景色，
+   深色主題的淺色字印在白紙上會看不見）。內容必須和上面兩份一模一樣（tests/contrast.test.ts 會比對）。 */
+@media print {
+  :root, :root[data-theme="dark"] {
+    color-scheme: light;
+    --bg-primary: #F7F9FC;
+    --bg-secondary: #EDF1F7;
+    --bg-card: #FFFFFF;
+    --bg-card-hover: #F3F6FA;
+    --bg-elevated: #7F8EA3;
+    --bg-glass: rgba(255, 255, 255, 0.92);
+    --bg-nav: rgba(247, 249, 252, 0.92);
+    --bg-tooltip: rgba(255, 255, 255, 0.97);
+    --bg-inset: rgba(15, 23, 42, 0.04);
+    --bg-hover: rgba(15, 23, 42, 0.06);
+    --accent-primary: #0B6158;
+    --accent-primary-dim: rgba(13, 148, 136, 0.12);
+    --accent-secondary: #1D4ED8;
+    --accent-secondary-dim: rgba(37, 99, 235, 0.1);
+    --accent-warning: #9A3F07;
+    --accent-danger: #DC2626;
+    --accent-success: #066B4D;
+    --gradient-hero: linear-gradient(135deg, #0B6158 0%, #1D4ED8 50%, #6D28D9 100%);
+    --gradient-card: linear-gradient(145deg, rgba(13,148,136,0.06) 0%, rgba(37,99,235,0.06) 100%);
+    --text-primary: #0F172A;
+    --text-secondary: #334155;
+    --text-muted: #475569;
+    --text-accent: #0B6158;
+    --text-danger: #A61B1B;
+    --text-warning: #9A3F07;
+    --text-success: #066B4D;
+    --text-info: #1D4ED8;
+    --text-pink: #BE185D;
+    --text-violet: #6D28D9;
+    --chart-amber: #A3470A;
+    --chart-band-outer: rgba(29, 78, 216, 0.14);
+    --chart-band-inner: rgba(11, 97, 88, 0.26);
+    --chart-median: #0B6158;
+    --chart-zero: #A61B1B;
+    --bg-danger-soft: rgba(239, 68, 68, 0.12);
+    --bg-danger-soft-hover: rgba(239, 68, 68, 0.18);
+    --border-subtle: rgba(15, 23, 42, 0.12);
+    --border-accent: rgba(11, 97, 88, 0.45);
+    --border-chip: rgba(51, 65, 85, 0.45);
+    --bg-chip: rgba(15, 23, 42, 0.03);
+    --shadow-card: 0 2px 12px rgba(15, 23, 42, 0.08);
+    --shadow-glow: 0 0 24px rgba(11, 97, 88, 0.12);
+    --shadow-button: 0 4px 15px rgba(0, 184, 148, 0.25);
+  }
 }
 @media (min-width: 640px) {
   :root {
@@ -105,7 +299,7 @@ body {
 
 /* Glassmorphism Card */
 .glass-card {
-  background: rgba(26, 35, 50, 0.8);
+  background: var(--bg-glass);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--border-subtle);
@@ -122,7 +316,7 @@ body {
 /* Accent Button */
 .btn-accent {
   background: var(--gradient-button);
-  color: #0B0F1A;
+  color: var(--text-on-gradient);
   font-weight: 600;
   padding: 12px 28px;
   border-radius: 12px;
@@ -334,6 +528,50 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   font-size: 0.9375rem;
 }
 
+/* 「用表格看」：圖表的同一份數字（components/charts/ChartOrTable.tsx）。
+   欄名固定在框的上方，往下捲還看得到；數字靠右、等寬數字，上下對齊好比較；隔行加淡底，眼睛不容易跳行。 */
+.chart-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.chart-table th,
+.chart-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+.chart-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: right;
+}
+.chart-table thead th:first-child,
+.chart-table tbody th {
+  text-align: left;
+}
+.chart-table tbody th {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.chart-table td {
+  color: var(--text-primary);
+  text-align: right;
+}
+.chart-table tbody tr:nth-child(even) {
+  background: var(--bg-hover);
+}
+
+/* 輸入框的提示字（placeholder）：瀏覽器預設是半透明的字色，對比不夠；改用次要文字色 */
+.input-field::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
 /* Tab styling */
 .tab-button {
   padding: 8px 14px;
@@ -386,6 +624,11 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   .no-print, nav, footer { display: none !important; }
   body { background: #fff !important; color: #000 !important; }
   .glass-card, .stat-card { backdrop-filter: none; box-shadow: none; break-inside: avoid; border-color: #ccc; background: #fff; }
+  /* 「用表格看」印出來要是完整的表：拿掉捲動框的高度上限，欄名不固定、字可以換行，卡片可以跨頁 */
+  .glass-card:has(.chart-table-scroll) { break-inside: auto; }
+  .chart-table-scroll { max-height: none !important; overflow: visible !important; }
+  .chart-table thead th { position: static; }
+  .chart-table th, .chart-table td { white-space: normal; overflow-wrap: anywhere; }
 }
 
 /* Disable native spinner arrows on input[type="number"] */

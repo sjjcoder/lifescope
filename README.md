@@ -41,16 +41,18 @@
 ### Frontend (User Interface)
 * **Framework**: React 19 + Next.js 16 (App Router)
 * **Styling**: Tailwind CSS + 原生 CSS Variables (Design Tokens)
-* **Visualization**: Recharts 
+* **Themes**: 深色、淺色兩套顏色（`app/globals.css`），預設跟著作業系統，導覽列可切換「淺色／深色／跟隨系統」；每一組文字與底色都 ≥ 4.5:1（`npm run check:contrast` 印出完整對照表）
+* **Visualization**: Recharts；每張圖上方都有「用表格看」按鈕，可以改看同一份數字的表格（金額單位：萬），兩套顏色下都看得清楚
+* **Money Readout**: 每個金額輸入框下方即時顯示白話讀數（例如「= 1,250 萬元」），螢幕閱讀器會在空檔唸出
 * **State Management**: React Hooks (useState, useMemo, useCallback) + Client-side LocalStorage Persistence
-* **Hosting**: Vercel
+* **Hosting**: Vercel（只提供靜態頁面與程式檔，沒有伺服器端運算）
 
 ### Monte Carlo Engine (In-Browser)
 * **Engine**: `lib/montecarlo.ts`（TypeScript，可指定亂數種子重現結果）
 * **Execution**: Web Worker（`lib/montecarlo.worker.ts`），不佔用畫面的主執行緒
 * **Return Math**: 年報酬換月報酬一律用 `annualToMonthlyRate()`（有效月利率 (1+r)^(1/12)−1）；貸款維持名目年利率 ÷ 12
 * **Tests**: `npm test`（Node 24 內建的 `node --test`），並與原本的 Python／NumPy 引擎對照（`scripts/mc_parity.py` 產生比對基準）
-* **Legacy**: 舊的 AWS Lambda 版本（`backend/monte_carlo`）網站已不再呼叫，暫時保留，確認新版穩定後再下線
+* **Legacy**: 舊的 AWS Lambda 版本（`backend/monte_carlo`）網站已不再呼叫。程式碼暫時留在 repo 裡，`scripts/mc_parity.py` 還用它產生比對基準（見 [`backend/README.md`](backend/README.md)）；網站執行時完全不會用到它
 
 ---
 
@@ -99,6 +101,7 @@ npm ci
 npm run lint
 npx tsc --noEmit
 npm test
+npm run check:licenses
 npm run build
 ```
 
@@ -113,7 +116,7 @@ npm run build
 **合規宣告**：
 * 本站不向使用者收取使用費用，所有試算功能完整開放、無付費牆、無訂閱方案。
 * **不放置廣告、聯盟推薦連結（包括券商開戶推薦）或任何第三方商業連結，不接受贊助或捐款。** 開發者不因任何使用行為直接或間接獲得報酬。
-* 網站本身僅為觀念驗證 (PoC) 與全端工程之技術展示名片。
+* 網站本身僅為觀念驗證 (PoC) 與前端工程（瀏覽器端運算）之技術展示名片。
 
 如果您對本系統的架構設計、前端渲染優化有任何指教，或發現了系統 Bug，非常歡迎透過 [GitHub Issue](https://github.com/sjjcoder/lifescope/issues) 與我交流。
 

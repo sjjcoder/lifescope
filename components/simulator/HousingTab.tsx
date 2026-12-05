@@ -127,16 +127,16 @@ export default function HousingTab({
       {grace > 0 ? (
         <InfoBox colorHex="#8b5cf6" dashed>
           <div className="text-sm space-y-1.5" style={{ color: "var(--text-secondary)" }}>
-            <p className="font-semibold text-violet-300">
+            <p className="font-semibold" style={{ color: "var(--text-violet)" }}>
               💡 有寬限期時，每月要付
             </p>
             <p className="flex flex-wrap justify-between items-center gap-x-2">
               <span>第 1～{grace} 年，只付利息：</span>
-              <span className="font-bold text-base text-slate-100">{formatNumber(monthlyInterestOnly)} 元</span>
+              <span className="font-bold text-base" style={{ color: "var(--text-primary)" }}>{formatNumber(monthlyInterestOnly)} 元</span>
             </p>
             <p className="flex flex-wrap justify-between items-center gap-x-2">
               <span>第 {grace + 1} 年起，本金加利息：</span>
-              <span className="font-bold text-base text-slate-100">{formatNumber(monthlyMortgageAfterGrace)} 元</span>
+              <span className="font-bold text-base" style={{ color: "var(--text-primary)" }}>{formatNumber(monthlyMortgageAfterGrace)} 元</span>
             </p>
             {graceYears >= loanYears && (
               <p>寬限期最長只能到貸款年限的前一年，這裡用 {grace} 年計算。</p>
