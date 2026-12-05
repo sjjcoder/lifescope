@@ -32,6 +32,7 @@ import {
   subscribeScenarios,
   saveScenario,
   deleteScenario,
+  cloneScenario,
   canSaveMore,
   Scenario,
 } from "@/lib/scenarios";
@@ -407,7 +408,9 @@ function SimulatorContent() {
     }
   };
 
-  const handleLoad = (scenario: Scenario) => {
+  const handleLoad = (saved: Scenario) => {
+    // 先複製一份：存檔清單只能拿來顯示，畫面的 state 不能和它共用物件（改人生事件時才不會連存檔一起改到）
+    const scenario = cloneScenario(saved);
     setBasicParams({
       frictionRate: 0.3,
       isInsuranceEnabled: false,

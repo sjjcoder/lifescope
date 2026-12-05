@@ -34,7 +34,7 @@ export default function LeverageBlock({
           setIsLeverageEnabled(v);
           if (!v) updateBasic("leverageAmount", 0);
         }}
-        toggleColorClass="peer-checked:bg-blue-500"
+        toggleColorClass="peer-checked:bg-[var(--toggle-on-blue)]"
       />
 
       {isLeverageEnabled && (

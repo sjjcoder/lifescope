@@ -32,6 +32,13 @@ export default function BasicTab({
   setIsLeverageEnabled,
   computedMonthlyLoan,
 }: BasicTabProps) {
+  // 改第 i 個人生事件：整個事件換成新物件，不直接改原本的物件。
+  // basicParams 裡的事件可能是剛載入的劇本，直接改會連存檔清單裡的那一份一起改到。
+  const updateEvent = (i: number, patch: Partial<CustomEvent>) => {
+    const events = basicParams.customEvents || [];
+    updateBasic("customEvents", events.map((ev, j) => (j === i ? { ...ev, ...patch } : ev)));
+  };
+
   return (
     <>
       <SectionHeader
@@ -85,7 +92,7 @@ export default function BasicTab({
         colorHex="var(--accent-warning)"
         checked={basicParams.isBankerEnabled || false}
         onChange={(v) => updateBasic("isBankerEnabled", v)}
-        toggleColorClass="peer-checked:bg-amber-500"
+        toggleColorClass="peer-checked:bg-[var(--toggle-on-amber)]"
       />
 
       {basicParams.isBankerEnabled && (
@@ -113,7 +120,7 @@ export default function BasicTab({
               <p className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>加入保險保障</p>
               <p className="text-sm" style={{ color: "var(--text-secondary)" }}>降低生病、失業等收入中斷的衝擊</p>
             </div>
-            <ToggleTrack colorClass="peer-checked:bg-emerald-500" />
+            <ToggleTrack colorClass="peer-checked:bg-[var(--toggle-on-emerald)]" />
           </label>
 
           {basicParams.isInsuranceEnabled && (
@@ -137,7 +144,7 @@ export default function BasicTab({
         colorHex="#ec4899"
         checked={basicParams.isEventsEnabled || false}
         onChange={(v) => updateBasic("isEventsEnabled", v)}
-        toggleColorClass="peer-checked:bg-pink-500"
+        toggleColorClass="peer-checked:bg-[var(--toggle-on-pink)]"
       />
 
       {basicParams.isEventsEnabled && (
@@ -177,11 +184,7 @@ export default function BasicTab({
                       type="text"
                       aria-label={`事件 ${i + 1} 名稱`}
                       value={ev.name}
-                      onChange={(e) => {
-                        const newEvents = [...(basicParams.customEvents || [])];
-                        newEvents[i].name = e.target.value;
-                        updateBasic("customEvents", newEvents);
-                      }}
+                      onChange={(e) => updateEvent(i, { name: e.target.value })}
                       className="input-field !py-1 !px-2 flex-1 min-w-0"
                       placeholder="事件名稱"
                     />
@@ -208,11 +211,7 @@ export default function BasicTab({
                         type="number"
                         aria-label={`事件 ${i + 1} 發生在第幾年`}
                         value={ev.year}
-                        onChange={(e) => {
-                          const newEvents = [...(basicParams.customEvents || [])];
-                          newEvents[i].year = Math.max(1, Number(e.target.value));
-                          updateBasic("customEvents", newEvents);
-                        }}
+                        onChange={(e) => updateEvent(i, { year: Math.max(1, Number(e.target.value)) })}
                         className="input-field !w-20 !py-1 !px-2 text-center"
                       />
                       <span className={fieldLabelClass} style={fieldLabelStyle}>年</span>
@@ -226,11 +225,7 @@ export default function BasicTab({
                           aria-label={`事件 ${i + 1} 每年金額（正數為收入、負數為支出）`}
                           aria-describedby={`life-event-reading-${i}`}
                           value={ev.amount}
-                          onChange={(e) => {
-                            const newEvents = [...(basicParams.customEvents || [])];
-                            newEvents[i].amount = Number(e.target.value);
-                            updateBasic("customEvents", newEvents);
-                          }}
+                          onChange={(e) => updateEvent(i, { amount: Number(e.target.value) })}
                           className="input-field !py-1 !px-2 text-right font-medium flex-1 min-w-0"
                           style={{ color: ev.amount >= 0 ? "var(--text-success)" : "var(--text-danger)" }}
                           placeholder="正數收入、負數支出"
@@ -246,17 +241,13 @@ export default function BasicTab({
                         aria-label={`事件 ${i + 1} 類型`}
                         value={ev.type || "one-time"}
                         onChange={(e) => {
-                          const newEvents = [...(basicParams.customEvents || [])];
                           const typeVal = e.target.value as "one-time" | "interruption";
-                          newEvents[i].type = typeVal;
-                          if (typeVal === "one-time") {
-                            newEvents[i].duration = 1;
-                            newEvents[i].isInsurable = false;
-                          } else {
-                            newEvents[i].duration = 3;
-                            newEvents[i].isInsurable = true;
-                          }
-                          updateBasic("customEvents", newEvents);
+                          updateEvent(
+                            i,
+                            typeVal === "one-time"
+                              ? { type: typeVal, duration: 1, isInsurable: false }
+                              : { type: typeVal, duration: 3, isInsurable: true },
+                          );
                         }}
                         className="min-h-11 px-2 rounded-lg text-base border outline-none cursor-pointer focus-visible:border-[var(--accent-primary)]"
                         style={{ color: "var(--text-primary)", background: "var(--bg-secondary)", borderColor: "var(--border-chip)" }}
@@ -274,11 +265,7 @@ export default function BasicTab({
                             type="number"
                             aria-label={`事件 ${i + 1} 持續幾年`}
                             value={ev.duration || 1}
-                            onChange={(e) => {
-                              const newEvents = [...(basicParams.customEvents || [])];
-                              newEvents[i].duration = Math.max(1, Math.min(10, Number(e.target.value)));
-                              updateBasic("customEvents", newEvents);
-                            }}
+                            onChange={(e) => updateEvent(i, { duration: Math.max(1, Math.min(10, Number(e.target.value))) })}
                             className="input-field !w-16 !py-1 !px-1 text-center"
                             min={1}
                             max={10}
@@ -289,12 +276,8 @@ export default function BasicTab({
                           <input
                             type="checkbox"
                             checked={ev.isInsurable || false}
-                            onChange={(e) => {
-                              const newEvents = [...(basicParams.customEvents || [])];
-                              newEvents[i].isInsurable = e.target.checked;
-                              updateBasic("customEvents", newEvents);
-                            }}
-                            className="w-5 h-5 cursor-pointer accent-emerald-500"
+                            onChange={(e) => updateEvent(i, { isInsurable: e.target.checked })}
+                            className="w-5 h-5 cursor-pointer accent-[var(--accent-success)]"
                           />
                           <span className="text-sm select-none font-semibold" style={{ color: "var(--text-success)" }}>保險會理賠</span>
                         </label>
