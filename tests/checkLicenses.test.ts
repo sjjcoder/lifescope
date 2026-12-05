@@ -32,13 +32,24 @@ describe("license policy", () => {
 
   test("WITH exceptions and the old + suffix look at the base license", () => {
     assert.equal(isAllowed("Apache-2.0 WITH LLVM-exception"), true);
+    assert.equal(isAllowed("apache-2.0 with llvm-exception"), true);
+    assert.equal(isAllowed("(Apache-2.0 WITH LLVM-exception) OR GPL-3.0-only"), true);
     assert.equal(isAllowed("GPL-2.0-only WITH Classpath-exception-2.0"), false);
     assert.equal(isAllowed("Apache-2.0+"), true);
     assert.equal(isAllowed("LGPL-2.1+"), false);
   });
 
+  // 曾經的漏洞：WITH 後面不管寫什麼都只看主授權，所以加限制的條款和格式錯誤的運算式都會通過。
+  test("WITH exceptions outside the allowed list fail even on an allowed base", () => {
+    assert.equal(isAllowed("Apache-2.0 WITH Commons-Clause"), false);
+    assert.equal(isAllowed("MIT WITH LicenseRef-NonCommercial"), false);
+    assert.equal(isAllowed("MIT AND Apache-2.0 WITH Commons-Clause"), false);
+    // 有條件允許的 extra 只放寬授權，不放寬例外
+    assert.equal(isAllowed("MPL-2.0 WITH Commons-Clause", ["MPL-2.0"]), false);
+  });
+
   test("broken expressions count as unknown", () => {
-    for (const text of ["(MIT", "MIT)", "MIT OR", "AND MIT", "MIT WITH", "MIT ISC"]) {
+    for (const text of ["(MIT", "MIT)", "MIT OR", "AND MIT", "MIT WITH", "MIT WITH AND", "MIT WITH OR", "MIT WITH WITH", "MIT WITH (", "MIT ISC"]) {
       assert.equal(isAllowed(text), false, text);
     }
   });

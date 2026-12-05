@@ -47,13 +47,15 @@ export default function BasicTab({
         colorHex="var(--accent-primary)"
         bgColorHex="var(--accent-primary-dim)"
       />
+      {/* 順序照「會不會改變結果」排：月投資額會改圖，月支出會改「幾年後可以財務自由」，
+          月收入只是記錄（存檔劇本與離線 PDF 會讀它），不參與任何計算，所以放最後並寫明，免得讀者拉了它卻看不到變化。 */}
       <SliderInput
-        id="monthlyIncome"
-        label="月收入"
-        value={basicParams.monthlyIncome}
-        onChange={(v) => updateBasic("monthlyIncome", v)}
+        id="monthlyInvestment"
+        label="月投資額"
+        value={basicParams.monthlyInvestment}
+        onChange={(v) => updateBasic("monthlyInvestment", v)}
         min={0}
-        max={2000000}
+        max={1000000}
         step={5000}
         unit="元"
       />
@@ -68,14 +70,15 @@ export default function BasicTab({
         unit="元"
       />
       <SliderInput
-        id="monthlyInvestment"
-        label="月投資額"
-        value={basicParams.monthlyInvestment}
-        onChange={(v) => updateBasic("monthlyInvestment", v)}
+        id="monthlyIncome"
+        label="月收入"
+        value={basicParams.monthlyIncome}
+        onChange={(v) => updateBasic("monthlyIncome", v)}
         min={0}
-        max={1000000}
+        max={2000000}
         step={5000}
         unit="元"
+        hint="只是記下來給你參考，不會改變試算結果。想多存一點，請調整「月投資額」。"
       />
 
       <LeverageBlock

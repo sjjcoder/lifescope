@@ -25,7 +25,7 @@ import {
 } from "@/lib/calculator";
 import type { MonteCarloRequest, MonteCarloResponse } from "@/lib/montecarlo";
 import { MC_PATHS_SHOWN, summarizeMonteCarlo } from "@/lib/mcSummary";
-import { MC_RUN_BUTTON_LABEL, SHARED_SETTINGS_LABEL, TAB_ICONS, TAB_LABELS } from "@/lib/labels";
+import { FIRE_CARD_LABEL, MC_RUN_BUTTON_LABEL, SHARED_SETTINGS_LABEL, TAB_ICONS, TAB_LABELS } from "@/lib/labels";
 import {
   getScenarios,
   getServerScenarios,
@@ -115,6 +115,17 @@ function SimulatorContent() {
     setTabSearchParams(searchParams);
     setActiveTab(tabFromParam(searchParams.get("tab")));
   }
+
+  // 頁尾的分頁連結（試算頁本身也有頁尾）用 Link，只換 ?tab=：同一頁不會重新載入，輸入的數字才留得住，
+  // 但 Next.js 也不會自己捲動（實測停在頁尾）。所以分頁因網址換掉後，把畫面帶回最上面、焦點移到選中的分頁，
+  // 使用者才看得到換了什麼。用 ref 記住處理過的那一份 searchParams：剛載入時不捲，React 開發模式重跑 effect 也不會重捲。
+  const scrolledForParams = useRef(searchParams);
+  useEffect(() => {
+    if (scrolledForParams.current === tabSearchParams) return;
+    scrolledForParams.current = tabSearchParams;
+    document.getElementById(`tab-${activeTab}`)?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }, [tabSearchParams, activeTab]);
 
   // 分頁列的方向鍵導覽（WAI-ARIA tabs pattern）
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -401,10 +412,15 @@ function SimulatorContent() {
       mcParams,
       lifeStages,
     });
-    if (result) {
+    if (result.ok) {
       setSaveName("");
       setSaveMessage("✅ 已儲存！");
       setTimeout(() => setSaveMessage(""), 2000);
+    } else if (result.reason === "limit") {
+      setSaveMessage("最多只能存 3 組劇本。請先刪除一組，再按「存檔」。");
+    } else {
+      // 瀏覽器封鎖網站資料時寫不進去：名稱留在框裡，使用者改好設定可以直接再按一次
+      setSaveMessage("沒有存成功：這個瀏覽器不讓網站存資料。請到瀏覽器設定允許這個網站儲存資料，再按一次「存檔」。");
     }
   };
 
@@ -443,7 +459,10 @@ function SimulatorContent() {
 
 
   const handleDelete = (id: string) => {
-    deleteScenario(id);
+    // 回傳 false 但劇本還在清單上＝瀏覽器不讓網站寫入（劇本已經不在，例如別的分頁刪掉了，就不用提示）
+    if (!deleteScenario(id) && getScenarios().some((s) => s.id === id)) {
+      setSaveMessage("沒有刪除成功：這個瀏覽器不讓網站改資料。請到瀏覽器設定允許這個網站儲存資料，再試一次。");
+    }
   };
 
   const handleEventClick = useCallback((year: number, index: number) => {
@@ -460,7 +479,7 @@ function SimulatorContent() {
 
   return (
     <>
-      <Navbar />
+      <Navbar hideStartButton />
       <main className="flex-1 pt-20 pb-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           {/* Header */}
@@ -700,7 +719,7 @@ function SimulatorContent() {
                     <div className="glass-card p-5 flex items-center gap-4">
                       <div className="w-14 h-14 shrink-0 rounded-2xl flex items-center justify-center text-2xl animate-float" style={{ background: "var(--accent-primary-dim)" }} aria-hidden="true">🔥</div>
                       <div>
-                        <p className="text-base" style={{ color: "var(--text-secondary)" }}>預計可以財務自由（提早退休）</p>
+                        <p className="text-base" style={{ color: "var(--text-secondary)" }}>{FIRE_CARD_LABEL}</p>
                         {fireYears === 0 ? (
                           <>
                             <p className="text-3xl font-bold my-1" style={{ color: "var(--accent-primary)" }}>現在就可以</p>
@@ -878,7 +897,7 @@ function SimulatorContent() {
                           <li>• <b style={{ color: "var(--text-primary)" }}>「錢提早用完」</b>是指投資帳戶在某一年年底歸零，付不出生活費或貸款。「錢夠用到最後的機率」就是沒有發生這件事的比例。工作存錢期如果每月投入比扣款多，錢不會提早用完。</li>
                           <li>• 圖表和「一般情況」顯示的是<b style={{ color: "var(--text-primary)" }}>帳面淨資產</b>：已扣掉還沒還的貸款，但沒有扣通膨。這和「{TAB_LABELS.basic}」裡「換算成今天的購買力」那條線不一樣。</li>
                           <li>• 退休後每月的花費，每年跟著通膨增加，也會乘上「家庭人數變化」的生活費倍數。每月投入每年依調薪幅度增加。</li>
-                          <li>• 歷史大股災：那一年所有情況都跌同樣的幅度。每年突發大跌：每一年都有你設定的機率突然大跌，但遇到歷史大股災的那一年只算歷史跌幅。股災時自動省錢：前一年下跌時，這一年的生活費照比例少花。</li>
+                          <li>• 歷史大股災：那一年所有情況都跌同樣的幅度。每年突發大跌：每一年都有你設定的機率突然大跌。遇到歷史大股災的那一年，只算歷史跌幅。股災時自動省錢：前一年下跌時，這一年的生活費照比例少花。</li>
                           <li>• 「進階：手續費與保險」裡的費用會從年化報酬率扣掉，保費每月扣款。這裡<b style={{ color: "var(--text-primary)" }}>沒有</b>算進「人生大事」。</li>
                         </ul>
                       </div>

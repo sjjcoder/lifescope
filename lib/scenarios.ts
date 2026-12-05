@@ -116,15 +116,30 @@ export function subscribeScenarios(onChange: () => void): () => void {
   };
 }
 
-function writeScenarios(list: Scenario[]): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+/**
+ * 寫回 localStorage；成功才通知畫面重新讀取。
+ * 瀏覽器封鎖網站資料（或空間滿了）時 setItem 會丟錯。這個錯若從點擊事件裡丟出去，React 不會顯示任何東西，
+ * 使用者按「存檔」就像什麼都沒發生。所以這裡接住錯誤、回傳 false，讓呼叫端告訴使用者沒存成功（比照 lib/theme.ts）。
+ */
+function writeScenarios(list: Scenario[]): boolean {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    return false;
+  }
   listeners.forEach((listener) => listener());
+  return true;
 }
 
-export function saveScenario(scenario: Omit<Scenario, 'id' | 'createdAt' | 'updatedAt'>): Scenario | null {
+/** 存檔結果：limit＝已經存滿 3 組；storage＝瀏覽器不讓網站寫入資料。 */
+export type SaveScenarioResult =
+  | { ok: true; scenario: Scenario }
+  | { ok: false; reason: 'limit' | 'storage' };
+
+export function saveScenario(scenario: Omit<Scenario, 'id' | 'createdAt' | 'updatedAt'>): SaveScenarioResult {
   const existing = readStoredScenarios();
   if (existing.length >= MAX_FREE_SCENARIOS) {
-    return null; // 免費版上限
+    return { ok: false, reason: 'limit' }; // 免費版上限
   }
   const newScenario: Scenario = {
     ...scenario,
@@ -132,8 +147,8 @@ export function saveScenario(scenario: Omit<Scenario, 'id' | 'createdAt' | 'upda
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
-  writeScenarios([...existing, newScenario]);
-  return newScenario;
+  if (!writeScenarios([...existing, newScenario])) return { ok: false, reason: 'storage' };
+  return { ok: true, scenario: newScenario };
 }
 
 export function updateScenario(id: string, updates: Partial<Omit<Scenario, 'id' | 'createdAt'>>): Scenario | null {
@@ -145,16 +160,16 @@ export function updateScenario(id: string, updates: Partial<Omit<Scenario, 'id' 
     ...updates,
     updatedAt: new Date().toISOString(),
   };
-  writeScenarios(scenarios.map((s, i) => (i === index ? updated : s)));
+  if (!writeScenarios(scenarios.map((s, i) => (i === index ? updated : s)))) return null; // 寫不進去
   return updated;
 }
 
+/** 回傳 false：找不到這組劇本，或瀏覽器不讓網站寫入資料。 */
 export function deleteScenario(id: string): boolean {
   const scenarios = readStoredScenarios();
   const filtered = scenarios.filter(s => s.id !== id);
   if (filtered.length === scenarios.length) return false;
-  writeScenarios(filtered);
-  return true;
+  return writeScenarios(filtered);
 }
 
 export function canSaveMore(): boolean {

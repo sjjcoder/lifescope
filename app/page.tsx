@@ -4,6 +4,7 @@ import Link from "next/link";
 import { SITE, FAMILY_HUB, otherFamilyTools } from "@/lib/site";
 import {
   BASIC_PANEL_LABEL,
+  FIRE_CARD_LABEL,
   MC_RUN_BUTTON_LABEL,
   PHASE_LABELS,
   SHARED_SETTINGS_LABEL,
@@ -22,7 +23,9 @@ const STEPS = [
   {
     step: "2",
     title: "填上你的數字",
-    desc: `在上方的「${SHARED_SETTINGS_LABEL}」填現有資產、計畫年數。再到「${BASIC_PANEL_LABEL}」拉動月收入、月支出、月投資額。圖會馬上跟著變。`,
+    // 只寫真的會讓畫面變的欄位：月收入不參與任何計算，月支出不改圖、只改財務自由那張卡片。
+    // 以前寫「拉動月收入…圖會馬上跟著變」，照做的人第一個拉月收入，卻什麼都沒變。
+    desc: `在上方的「${SHARED_SETTINGS_LABEL}」填現有資產、計畫年數。再到「${BASIC_PANEL_LABEL}」拉動月投資額，圖會馬上跟著變。月支出會改變「${FIRE_CARD_LABEL}」的年數。`,
   },
   {
     step: "3",

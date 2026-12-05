@@ -13,6 +13,7 @@ import {
   deleteScenario,
   getScenarios,
   saveScenario,
+  subscribeScenarios,
   updateScenario,
 } from "../lib/scenarios.ts";
 
@@ -33,10 +34,25 @@ class MemoryStorage {
   }
 }
 
+/** 瀏覽器封鎖網站資料（或空間滿了）時的 localStorage：讀得到，寫入就丟錯 */
+class ReadOnlyStorage extends MemoryStorage {
+  setItem(): void {
+    throw new DOMException("The operation is insecure.", "SecurityError");
+  }
+}
+
 const storage = new MemoryStorage();
 // lib/scenarios.ts 用 typeof window 判斷是不是在瀏覽器裡
 Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true, writable: true });
 Object.defineProperty(globalThis, "window", { value: globalThis, configurable: true, writable: true });
+// subscribeScenarios 會掛 storage 事件；node 的 globalThis 有 EventTarget 的方法就沿用，沒有就給空函式
+const g = globalThis as unknown as { addEventListener?: unknown; removeEventListener?: unknown };
+if (typeof g.addEventListener !== "function") g.addEventListener = () => {};
+if (typeof g.removeEventListener !== "function") g.removeEventListener = () => {};
+
+function useStorage(value: MemoryStorage): void {
+  Object.defineProperty(globalThis, "localStorage", { value, configurable: true, writable: true });
+}
 
 function params(amount: number): BasicParams {
   return {
@@ -60,10 +76,13 @@ function storedAmount(name: string): number | undefined {
 }
 
 describe("saved scenarios (lib/scenarios.ts)", () => {
-  beforeEach(() => storage.clear());
+  beforeEach(() => {
+    useStorage(storage);
+    storage.clear();
+  });
 
   test("load A, edit a life event, save as B: A keeps its own numbers", () => {
-    assert.ok(saveScenario({ name: "A", params: params(-800_000) }));
+    assert.ok(saveScenario({ name: "A", params: params(-800_000) }).ok);
 
     // 畫面用 useSyncExternalStore 拿到的清單，再照 page.tsx 的 handleLoad 載入 A
     const [savedA] = getScenarios();
@@ -72,7 +91,7 @@ describe("saved scenarios (lib/scenarios.ts)", () => {
 
     // 就算哪裡又直接改了 state 裡的事件物件，也只改到複製出來的那份
     state.customEvents![0].amount = -1_500_000;
-    assert.ok(saveScenario({ name: "B", params: state }));
+    assert.ok(saveScenario({ name: "B", params: state }).ok);
 
     assert.equal(storedAmount("A"), -800_000);
     assert.equal(storedAmount("B"), -1_500_000);
@@ -108,14 +127,15 @@ describe("saved scenarios (lib/scenarios.ts)", () => {
   });
 
   test("delete and update write fresh data, keep the other scenarios intact, and the limit is 3", () => {
-    const a = saveScenario({ name: "A", params: params(-800_000) })!;
-    const b = saveScenario({ name: "B", params: params(-200_000) })!;
+    const a = saveScenario({ name: "A", params: params(-800_000) });
+    const b = saveScenario({ name: "B", params: params(-200_000) });
+    assert.ok(a.ok && b.ok);
     saveScenario({ name: "C", params: params(-300_000) });
     assert.equal(canSaveMore(), false);
-    assert.equal(saveScenario({ name: "D", params: params(-400_000) }), null);
+    assert.deepEqual(saveScenario({ name: "D", params: params(-400_000) }), { ok: false, reason: "limit" });
 
-    assert.ok(updateScenario(b.id, { name: "B2" }));
-    assert.ok(deleteScenario(a.id));
+    assert.ok(updateScenario(b.scenario.id, { name: "B2" }));
+    assert.ok(deleteScenario(a.scenario.id));
     assert.equal(deleteScenario("missing"), false);
 
     assert.deepEqual(getScenarios().map((s) => s.name), ["B2", "C"]);
@@ -129,5 +149,31 @@ describe("saved scenarios (lib/scenarios.ts)", () => {
     assert.deepEqual(getScenarios(), []);
     storage.setItem("lifescope_scenarios", JSON.stringify([{ id: "x", name: "壞的" }, { id: "y", name: "好的", params: {} }]));
     assert.deepEqual(getScenarios().map((s) => s.name), ["好的"]);
+  });
+
+  // 曾經的問題：寫入失敗時 setItem 的錯誤從點擊事件丟出去，React 不顯示任何東西，使用者按「存檔」像是沒反應。
+  test("when the browser refuses to store data, save/update/delete report failure instead of throwing", () => {
+    const first = saveScenario({ name: "A", params: params(-800_000) });
+    assert.ok(first.ok);
+    const before = storage.getItem("lifescope_scenarios");
+
+    const blocked = new ReadOnlyStorage();
+    blocked.getItem = (key) => storage.getItem(key); // 讀得到原本的劇本，寫不進去
+    useStorage(blocked);
+    let notified = 0;
+    const unsubscribe = subscribeScenarios(() => {
+      notified += 1;
+    });
+    try {
+      assert.deepEqual(saveScenario({ name: "B", params: params(-100_000) }), { ok: false, reason: "storage" });
+      assert.equal(updateScenario(first.scenario.id, { name: "A2" }), null);
+      assert.equal(deleteScenario(first.scenario.id), false);
+      assert.equal(notified, 0, "寫入失敗時不該通知畫面重新讀取");
+    } finally {
+      unsubscribe();
+      useStorage(storage);
+    }
+    assert.equal(storage.getItem("lifescope_scenarios"), before, "原本的存檔不能被改到");
+    assert.deepEqual(getScenarios().map((s) => s.name), ["A"]);
   });
 });

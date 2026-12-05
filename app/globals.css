@@ -308,6 +308,9 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    /* 延遲也要歸零：.animate-delay-* 在延遲期間是 opacity: 0，不歸零的話首頁標題會先隱形 0.1～0.4 秒再跳出來 */
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
   }
   .glass-card:hover, .btn-accent:hover {
     transform: none;

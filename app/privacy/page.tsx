@@ -22,7 +22,7 @@ export default function PrivacyPolicyPage() {
                 <p className="leading-relaxed mt-3">
                   你輸入的財務數字和存下的劇本，只會存在你自己裝置的瀏覽器裡。
                   財務數字包括現有資產、每月收支、投資比例等。
-                  這些資料不記名，存在瀏覽器的 localStorage 裡。
+                  這些資料不記名，存在瀏覽器的 localStorage（本機儲存空間）裡。
                 </p>
               </section>
 
@@ -30,7 +30,8 @@ export default function PrivacyPolicyPage() {
                 <h2 className="text-lg font-semibold mb-2" style={{ color: "var(--text-primary)" }}>2. 資料的傳輸與運算</h2>
                 <p className="leading-relaxed">
                   本站所有試算都在你的瀏覽器裡完成。
-                  包括「複利試算」、「目標回推」、「租屋或買房」，以及「1,000 種未來試算（蒙地卡羅）」。
+                  包括「複利試算」、「目標回推」和「租屋或買房」。
+                  「1,000 種未來試算（蒙地卡羅）」也一樣。
                   你輸入的數字不會傳到任何伺服器。
                 </p>
                 <p className="leading-relaxed mt-3">

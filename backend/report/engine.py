@@ -5,7 +5,9 @@ LifeScope 報告用試算引擎（Python 版）
 維持與前端完全相同的複利慣例（有效月利率、月初投入、貸款用名目利率 /12），
 這樣 PDF 報告上的數字會與網站畫面對得起來。
 
-蒙地卡羅不在這裡重寫，直接 import backend/monte_carlo/lambda_function.run_simulation。
+蒙地卡羅不在這裡重寫，run_mc() 會 import backend/monte_carlo/lambda_function.run_simulation。
+那支會載入 numpy，所以延到 run_mc() 被呼叫時才 import：確定性試算與 test_engine_parity.py 不需要 numpy，
+CI 才能用 runner 內建的 Python 直接對數字。
 """
 from __future__ import annotations
 
@@ -15,11 +17,10 @@ import sys
 from dataclasses import dataclass, field
 from typing import Optional
 
-# 讓 report 套件可以直接重用 Lambda 引擎，不複製一份程式碼
+# 讓 report 套件可以直接重用 Lambda 引擎，不複製一份程式碼（實際 import 在 run_mc() 裡，原因見檔頭）
 _MC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "monte_carlo")
 if _MC_DIR not in sys.path:
     sys.path.insert(0, _MC_DIR)
-from lambda_function import run_simulation  # noqa: E402
 
 FAMILY_MULTIPLIERS = {1: 1.0, 2: 1.6, 3: 2.2, 4: 2.8, 5: 3.4, 6: 4.0}
 
@@ -457,4 +458,6 @@ def build_mc_payload(p: BasicParams, mc: MCParams, life_stages: list[dict],
 
 
 def run_mc(payload: dict, seed: Optional[int] = None) -> dict:
+    from lambda_function import run_simulation  # 延遲載入：只有蒙地卡羅需要 numpy
+
     return run_simulation(payload, seed=seed)

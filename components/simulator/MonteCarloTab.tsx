@@ -96,7 +96,7 @@ export default function MonteCarloTab({
           <p className="text-sm mt-2 leading-relaxed" style={{ color: isUnderfunded ? "var(--accent-warning)" : "var(--text-secondary)" }}>
             📌 這裡用的是上方「{SHARED_SETTINGS_LABEL}」的<b>現有資產（目前 {formatTWD(basicParams.currentAssets)}）</b>。
             請改成你<b>退休那天</b>預計有的資產。
-            {isUnderfunded && ` 照 4% 法則，每年大約可以領 ${formatTWD(basicParams.currentAssets * 0.04)}，比一年的花費 ${formatTWD(yearlyExpense)} 少，錢很可能提早用完。`}
+            {isUnderfunded && ` 照 4% 法則，每年大約可以領 ${formatTWD(basicParams.currentAssets * 0.04)}。這比一年的花費 ${formatTWD(yearlyExpense)} 少，錢很可能提早用完。`}
           </p>
         )}
       </InfoBox>

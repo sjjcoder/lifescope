@@ -4,7 +4,15 @@ import Link from "next/link";
 import { START_BUTTON_LABEL } from "@/lib/labels";
 import ThemeToggle from "./ThemeToggle";
 
-export default function Navbar() {
+interface NavbarProps {
+  /**
+   * 在試算頁本身隱藏「開始試算」：那裡它只是連回同一頁，還會和頁面裡的主要按鈕搶眼
+   * （易讀標準 §2：每頁只有一個最主要的按鈕）。用 prop 而不是 usePathname，伺服器和瀏覽器渲染結果一定相同。
+   */
+  hideStartButton?: boolean;
+}
+
+export default function Navbar({ hideStartButton = false }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
@@ -24,9 +32,11 @@ export default function Navbar() {
           {/* 畫面顏色切換與 CTA（手機版收在選單裡） */}
           <div className="hidden md:flex items-center gap-4">
             <ThemeToggle />
-            <Link href="/simulator" className="btn-accent text-base min-h-11 !py-2 !px-5 inline-flex items-center">
-              {START_BUTTON_LABEL}
-            </Link>
+            {!hideStartButton && (
+              <Link href="/simulator" className="btn-accent text-base min-h-11 !py-2 !px-5 inline-flex items-center">
+                {START_BUTTON_LABEL}
+              </Link>
+            )}
           </div>
 
           {/* Mobile hamburger */}
@@ -55,11 +65,13 @@ export default function Navbar() {
         <div className="md:hidden border-t" style={{ background: "var(--bg-secondary)", borderColor: "var(--border-subtle)" }}>
           <div className="px-4 py-3 space-y-3">
             <ThemeToggle />
-            <div>
-              <Link href="/simulator" onClick={() => setMobileOpen(false)} className="btn-accent text-base min-h-11 !py-2.5 block text-center">
-                {START_BUTTON_LABEL}
-              </Link>
-            </div>
+            {!hideStartButton && (
+              <div>
+                <Link href="/simulator" onClick={() => setMobileOpen(false)} className="btn-accent text-base min-h-11 !py-2.5 block text-center">
+                  {START_BUTTON_LABEL}
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       )}

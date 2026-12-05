@@ -26,6 +26,9 @@ export const SHARED_SETTINGS_LABEL = "基本設定";
 /** 複利試算分頁左側面板的標題 */
 export const BASIC_PANEL_LABEL = "現況與收支設定";
 
+/** 複利試算右側「幾年後可以財務自由」那張卡片的標題（首頁三步驟會提到它） */
+export const FIRE_CARD_LABEL = "預計可以財務自由（提早退休）";
+
 /** 「1,000 種未來試算」的執行按鈕 */
 export const MC_RUN_BUTTON_LABEL = "開始 1,000 種未來試算";
 
