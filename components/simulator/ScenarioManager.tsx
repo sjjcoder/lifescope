@@ -76,14 +76,15 @@ export default function ScenarioManager({
                       handleDelete(s.id);
                       setConfirmDeleteId(null);
                     }}
-                    className="text-sm min-h-11 px-3 rounded bg-red-500/20 text-red-300 hover:bg-red-500/30 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                    className="text-sm min-h-11 px-3 rounded bg-[var(--bg-danger-soft)] hover:bg-[var(--bg-danger-soft-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                    style={{ color: "var(--text-danger)" }}
                   >
                     確定刪除
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteId(null)}
-                    className="text-sm min-h-11 px-3 rounded hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    className="text-sm min-h-11 px-3 rounded hover:bg-[var(--bg-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     取消
@@ -94,7 +95,7 @@ export default function ScenarioManager({
                   type="button"
                   onClick={() => setConfirmDeleteId(s.id)}
                   aria-label={`刪除劇本「${s.name}」`}
-                  className="w-11 h-11 shrink-0 flex items-center justify-center text-base rounded hover:bg-red-500/20 hover:text-red-300 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                  className="w-11 h-11 shrink-0 flex items-center justify-center text-base rounded hover:bg-[var(--bg-danger-soft)] hover:!text-[var(--text-danger)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                   style={{ color: "var(--text-secondary)" }}
                 >
                   ✕

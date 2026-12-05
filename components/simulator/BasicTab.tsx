@@ -8,6 +8,7 @@ import {
   SubSectionHeader,
   ToggleTrack,
   InfoBox,
+  MoneyReading,
 } from "./SimulatorInputs";
 import LeverageBlock from "./LeverageBlock";
 import { BASIC_PANEL_LABEL } from "@/lib/labels";
@@ -151,7 +152,8 @@ export default function BasicTab({
                 updateBasic("customEvents", newEvents);
               }}
               type="button"
-              className="min-h-11 px-4 rounded-lg text-sm font-semibold hover:bg-white/10 border border-pink-500/40 hover:border-pink-500 transition-colors text-pink-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+              className="min-h-11 px-4 rounded-lg text-sm font-semibold hover:bg-[var(--bg-hover)] border border-pink-500/40 hover:border-pink-500 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+              style={{ color: "var(--text-pink)" }}
             >
               ＋ 新增事件
             </button>
@@ -167,7 +169,7 @@ export default function BasicTab({
                 <div
                   key={i}
                   id={`life-event-${ev.year}-${i}`}
-                  className="flex flex-col gap-3 p-3 rounded-lg bg-black/20 border border-pink-500/20 transition-all duration-300"
+                  className="flex flex-col gap-3 p-3 rounded-lg bg-[var(--bg-inset)] border border-pink-500/20 transition-all duration-300"
                 >
                   {/* 第一行: 項目名稱、刪除按鈕 */}
                   <div className="flex items-center gap-2">
@@ -191,7 +193,8 @@ export default function BasicTab({
                         updateBasic("customEvents", newEvents);
                       }}
                       aria-label={`刪除事件「${ev.name || `事件 ${i + 1}`}」`}
-                      className="w-11 h-11 flex items-center justify-center rounded-lg text-lg hover:bg-red-500/20 text-red-400 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                      className="w-11 h-11 flex items-center justify-center rounded-lg text-lg hover:bg-[var(--bg-danger-soft)] transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                      style={{ color: "var(--text-danger)" }}
                     >
                       ✕
                     </button>
@@ -214,23 +217,27 @@ export default function BasicTab({
                       />
                       <span className={fieldLabelClass} style={fieldLabelStyle}>年</span>
                     </div>
-                    <div className="flex-1 min-w-[180px] flex items-center gap-1.5">
-                      <span className={fieldLabelClass} style={fieldLabelStyle}>每年金額</span>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        aria-label={`事件 ${i + 1} 每年金額（正數為收入、負數為支出）`}
-                        value={ev.amount}
-                        onChange={(e) => {
-                          const newEvents = [...(basicParams.customEvents || [])];
-                          newEvents[i].amount = Number(e.target.value);
-                          updateBasic("customEvents", newEvents);
-                        }}
-                        className={`input-field !py-1 !px-2 text-right font-medium flex-1 min-w-0 ${
-                          ev.amount >= 0 ? "text-green-400" : "text-red-400"
-                        }`}
-                        placeholder="正數收入、負數支出"
-                      />
+                    <div className="flex-1 min-w-[180px]">
+                      <div className="flex items-center gap-1.5">
+                        <span className={fieldLabelClass} style={fieldLabelStyle}>每年金額</span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          aria-label={`事件 ${i + 1} 每年金額（正數為收入、負數為支出）`}
+                          aria-describedby={`life-event-reading-${i}`}
+                          value={ev.amount}
+                          onChange={(e) => {
+                            const newEvents = [...(basicParams.customEvents || [])];
+                            newEvents[i].amount = Number(e.target.value);
+                            updateBasic("customEvents", newEvents);
+                          }}
+                          className="input-field !py-1 !px-2 text-right font-medium flex-1 min-w-0"
+                          style={{ color: ev.amount >= 0 ? "var(--text-success)" : "var(--text-danger)" }}
+                          placeholder="正數收入、負數支出"
+                        />
+                      </div>
+                      {/* 「= 負 80 萬元」：一眼看出位數對不對，也看得出是收入還是支出 */}
+                      <MoneyReading id={`life-event-reading-${i}`} amount={ev.amount} className="text-right mt-1" />
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -289,7 +296,7 @@ export default function BasicTab({
                             }}
                             className="w-5 h-5 cursor-pointer accent-emerald-500"
                           />
-                          <span className="text-sm select-none text-emerald-400 font-semibold">保險會理賠</span>
+                          <span className="text-sm select-none font-semibold" style={{ color: "var(--text-success)" }}>保險會理賠</span>
                         </label>
                       </div>
                     )}
