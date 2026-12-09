@@ -1,6 +1,9 @@
 // lib/site.ts 的 Scope 免費小工具名單測試。執行：npm test
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { FAMILY_HUB, FAMILY_TOOLS, SELF_FAMILY_ID, SITE, otherFamilyTools } from "../lib/site.ts";
 
@@ -59,5 +62,34 @@ describe("family list", () => {
     assert.ok(SITE.description.includes("1,000 種未來（蒙地卡羅）"));
     // 中文句子用全形標點
     assert.ok(!/[一-鿿][,;:]/.test(SITE.description), "half-width punctuation after a Chinese character");
+  });
+});
+
+// 使用者決定（2026-12）：不邀約、不洽談商業授權。授權條款本文（PolyForm Noncommercial）與著作權歸屬不變，
+// 只拿掉「如需商業授權，請聯絡著作權人另行洽談」這類附註；要聯絡就用 GitHub Issues（README 已寫）。
+describe("no invitation to negotiate a commercial license", () => {
+  test("LICENSE, README, app/ and components/ do not offer commercial licensing", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+    const list = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        const full = join(dir, name);
+        return statSync(full).isDirectory() ? list(full) : /\.(tsx?|md)$/.test(name) ? [full] : [];
+      });
+    const files = [
+      join(root, "LICENSE"),
+      join(root, "README.md"),
+      join(root, "backend", "README.md"),
+      join(root, "backend", "report", "README.md"),
+      ...list(join(root, "app")),
+      ...list(join(root, "components")),
+    ];
+    // 「Noncommercial License」是授權的名稱，不算邀約，所以 commercial 前面不能接著字母
+    const offers = /商業授權|商用授權|授權洽談|另行洽談|(?<![\w-])commercial licen[cs](?:e|ing)|licensing inquir/i;
+    const found = files.filter((f) => offers.test(readFileSync(f, "utf8"))).map((f) => relative(root, f));
+    assert.deepEqual(found, []);
+
+    const license = readFileSync(join(root, "LICENSE"), "utf8");
+    assert.ok(license.startsWith("# PolyForm Noncommercial License 1.0.0"), "授權條款本身不變");
+    assert.match(license, /Required Notice: Copyright \(c\) 2026 LifeScope/, "著作權歸屬不變");
   });
 });
