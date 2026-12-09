@@ -109,6 +109,16 @@ describe("simulator tabs", () => {
     assert.match(source, /onClick=\{\(\) => selectTab\(id\)\}/);
     assert.ok(!/setActiveTab\(TAB_ORDER/.test(source), "方向鍵也要經過 selectTab");
   });
+
+  // 判斷的規則在 lib/simulatorTabs.ts（tests/simulatorTabs.test.ts 測各種按鍵順序）；這裡只確認頁面有接上、而且看的是 location。
+  test("the page uses the tested helpers, and judges URL changes by window.location", () => {
+    const source = read("app/simulator/page.tsx");
+    assert.match(source, /tabQueryFor\(window\.location\.search, id\)/);
+    assert.match(source, /nextTabIndex\(e\.key,/);
+    assert.match(source, /classifyTabUrlChange\(\s*tabButtonQuery\.current,\s*window\.location\.search\.replace\(\/\^\\\?\/, ""\),\s*tabSearchParams\.toString\(\),?\s*\)/);
+    assert.match(source, /tabButtonQuery\.current = nextPending;/);
+    assert.ok(!/tabButtonQuery\.current = null;/.test(source), "不能在 effect 裡一律清掉 pending");
+  });
 });
 
 describe("scenario save messages", () => {
@@ -131,7 +141,50 @@ describe("scenario save messages", () => {
     const body = page.slice(start, page.indexOf("}, []);", start));
     const clear = body.indexOf("clearTimeout");
     assert.ok(clear >= 0 && clear < body.indexOf("setTimeout"), body);
-    assert.ok(!/setSaveMessage\("|setSaveMessage\(`/.test(page), "訊息都要經過 showSaveMessage");
+    // 整頁的 setSaveMessage( 都要在 showSaveMessage 裡面。曾經的寫法只擋 setSaveMessage("…")，但 state 早就改成物件，
+    // 字串根本過不了型別檢查；直接寫 setSaveMessage({ text, tone: "error" }) 繞過計時器管理卻抓不到。
+    const calls = (text: string) => text.match(/\bsetSaveMessage\(/g)?.length ?? 0;
+    assert.ok(calls(body) > 0, "showSaveMessage 裡應該呼叫 setSaveMessage");
+    assert.equal(calls(page), calls(body), "訊息都要經過 showSaveMessage");
+  });
+
+  // 曾經的問題：刪除成功時什麼都不說，「最多只能存 3 組」的紅框留著，和「已存 2/3 組」同時出現（螢幕閱讀器也聽不到刪除結果）。
+  test("a successful delete replaces the previous message with a success message", () => {
+    const page = read("app/simulator/page.tsx");
+    const start = page.indexOf("const handleDelete");
+    assert.ok(start >= 0);
+    const body = page.slice(start, page.indexOf("\n  };", start));
+    assert.match(body, /removeScenario\(id\)/);
+    assert.match(body, /if \(result\.ok\) \{[^}]*showSaveMessage\(`✅ 已刪除「\$\{result\.name\}」`, "success"\)/);
+  });
+
+  // 曾經的問題：載入時只補 4 個欄位，舊劇本缺 salaryGrowthRate 就讓整頁崩潰。載入一律經過 lib/scenarios.ts 的 toLoaded*()（tests/scenarios.test.ts 測行為）。
+  test("loading a scenario goes through the toLoaded* sanitizers", () => {
+    const page = read("app/simulator/page.tsx");
+    const start = page.indexOf("const handleLoad");
+    assert.ok(start >= 0);
+    const body = page.slice(start, page.indexOf("\n  };", start));
+    for (const fn of ["toLoadedBasicParams(", "toLoadedHousingParams(", "toLoadedMcParams(", "toLoadedLifeStages("]) {
+      assert.ok(body.includes(fn), fn);
+    }
+    assert.ok(!/\.\.\.(?:saved|scenario)\.(?:params|housingParams|mcParams)/.test(body), "不能把存檔內容原樣展開進 state");
+  });
+});
+
+describe("money inputs have an upper limit", () => {
+  // 曾經的問題：滑桿旁的數字框和人生事件金額沒有上限，打 1.5e308 時滑桿上限變成 Infinity、讀數露出科學記號
+  test("the number box next to each slider is capped at MAX_MONEY_INPUT", () => {
+    const source = read("components/simulator/SimulatorInputs.tsx");
+    const start = source.indexOf("export function SliderInput");
+    const block = source.slice(start, source.indexOf("export function", start + 10));
+    const input = block.slice(block.indexOf("<FormattedNumberInput"), block.indexOf("/>", block.indexOf("<FormattedNumberInput")));
+    assert.match(input, /\bmax=\{MAX_MONEY_INPUT\}/);
+    assert.match(block, /Math\.min\(MAX_MONEY_INPUT, roundToDecimals\(localValue \+ step/, "＋ 按鈕也不能超過上限");
+  });
+
+  test("life event amounts are clamped", () => {
+    const source = read("components/simulator/BasicTab.tsx");
+    assert.match(source, /amount: clampMoneyInput\(Number\(e\.target\.value\)\)/);
   });
 });
 

@@ -12,6 +12,7 @@ import {
 } from "./SimulatorInputs";
 import LeverageBlock from "./LeverageBlock";
 import { BASIC_PANEL_LABEL } from "@/lib/labels";
+import { MAX_MONEY_INPUT, clampMoneyInput } from "@/lib/money";
 
 // 事件表單的小標籤（第、年、每年金額…）：≥ 15px、顏色用 --text-secondary（易讀標準：不用 opacity 淡化文字）
 const fieldLabelClass = "text-xs shrink-0";
@@ -228,7 +229,10 @@ export default function BasicTab({
                           aria-label={`事件 ${i + 1} 每年金額（正數為收入、負數為支出）`}
                           aria-describedby={`life-event-reading-${i}`}
                           value={ev.amount}
-                          onChange={(e) => updateEvent(i, { amount: Number(e.target.value) })}
+                          // 金額夾在 ±1,000 兆元（lib/money.ts 的 MAX_MONEY_INPUT）：打 1e400 這類數字時不會變成 Infinity
+                          onChange={(e) => updateEvent(i, { amount: clampMoneyInput(Number(e.target.value)) })}
+                          min={-MAX_MONEY_INPUT}
+                          max={MAX_MONEY_INPUT}
                           className="input-field !py-1 !px-2 text-right font-medium flex-1 min-w-0"
                           style={{ color: ev.amount >= 0 ? "var(--text-success)" : "var(--text-danger)" }}
                           placeholder="正數收入、負數支出"

@@ -5,6 +5,19 @@
 
 import { groupThousands } from "./mcSummary.ts";
 
+/**
+ * 金額輸入框能打的最大金額：1,000 兆元（10^15）。沒有上限的框（滑桿旁的數字框、人生事件的金額）都夾在這裡。
+ * 曾經的問題：數字框沒有上限，打 1.5e308 時滑桿放大後的上限 Math.ceil(v × 1.5) 變成 Infinity；金額超過 2^53（約 9 千兆）
+ * 以後白話讀數的最後幾位也不再精確。10^15 遠大於任何個人財務會用到的金額，又在 2^53 以內，讀數保證一個字都不差。
+ */
+export const MAX_MONEY_INPUT = 1e15;
+
+/** 把輸入的金額夾在 ±MAX_MONEY_INPUT 之間；不是數字當成 0，正負無限大夾到上下限。 */
+export function clampMoneyInput(amount: number): number {
+  if (Number.isNaN(amount)) return 0;
+  return Math.min(MAX_MONEY_INPUT, Math.max(-MAX_MONEY_INPUT, amount));
+}
+
 const UNITS: ReadonlyArray<{ value: number; name: string }> = [
   { value: 1e12, name: "兆" },
   { value: 1e8, name: "億" },

@@ -49,6 +49,8 @@ jobs:
       # 只比對確定性試算，不需要 numpy（engine.py 只在跑蒙地卡羅時才載入它），所以直接用 runner 內建的 python3；
       # 腳本用 PATH 上的 node（上面 setup-node 裝的 Node 24）直接載入 .ts。
       - run: python3 backend/report/test_engine_parity.py
+      # 參數檔讀進來時的檢查（null、不是數字的欄位）與 PDF「每月房貸」標籤：同樣只用標準函式庫與 engine.py
+      - run: python3 backend/report/test_order_input.py
       - run: npm run check:licenses
       - run: npm run check:contrast
       - run: npm run build

@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 import os
 import sys
-from dataclasses import dataclass, field
+from dataclasses import MISSING, dataclass, field
 from typing import Optional
 
 # 讓 report 套件可以直接重用 Lambda 引擎，不複製一份程式碼（實際 import 在 run_mc() 裡，原因見檔頭）
@@ -40,6 +40,44 @@ CRISIS_SCENARIOS = {
 # ---------------------------------------------------------------------------
 # 參數資料類別（欄位名稱刻意沿用前端 camelCase，方便直接吃網站的劇本 JSON）
 # ---------------------------------------------------------------------------
+def _checked_fields(cls, d: dict, where: str, optional: frozenset[str] = frozenset()) -> dict:
+    """參數檔的一個區塊 → 只留 cls 認得的欄位，並檢查型別。
+
+    曾經的問題：欄位是 null 時原樣塞進 dataclass，直到算到一半才在 engine 裡丟出看不懂的 TypeError
+    （'>' not supported between 'NoneType' and 'int'）。現在：
+    - 網站上本來就可以不填的欄位（TS 型別裡是選填，例如 housingParams.graceYears）是 null 時，當成沒寫，用預設值；
+      網站的 JS 也把 null 當成 0（lib/calculator.ts 的 effectiveGraceYears）。
+    - 其他欄位是 null、或數字欄位不是數字時，直接丟 ValueError 並寫出欄位名稱，讓操作的人修正參數檔。
+      不默默套用預設值：房價、報酬率被換掉，PDF 會用錯的數字算出一份看起來很正常的報告。
+    """
+    if not isinstance(d, dict):
+        raise ValueError(f"{where} 應該是一個物件（{{...}}），現在是 {type(d).__name__}")
+    out = {}
+    for name, f in cls.__dataclass_fields__.items():
+        if name not in d:
+            continue
+        value = d[name]
+        if value is None:
+            if name in optional:
+                continue
+            raise ValueError(f"{where}.{name} 沒有填（是 null），請在參數檔填上這個欄位的值")
+        expected = f.default if f.default is not MISSING else None
+        if isinstance(expected, bool) or f.type in ("bool", bool):
+            if not isinstance(value, bool):
+                raise ValueError(f"{where}.{name} 應該是 true 或 false，現在是 {value!r}")
+        elif isinstance(expected, (int, float)) or f.type in ("int", "float", int, float):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{where}.{name} 不是數字：{value!r}")
+        elif isinstance(expected, str) or f.type in ("str", str):
+            if not isinstance(value, str):
+                raise ValueError(f"{where}.{name} 應該是文字，現在是 {value!r}")
+        out[name] = value
+    for name, f in cls.__dataclass_fields__.items():
+        if name not in out and f.default is MISSING and f.default_factory is MISSING:
+            raise ValueError(f"{where}.{name} 沒有填，這個欄位一定要有")
+    return out
+
+
 @dataclass
 class CustomEvent:
     year: int
@@ -48,6 +86,9 @@ class CustomEvent:
     type: str = "one-time"  # one-time | interruption
     duration: int = 1
     isInsurable: bool = False
+
+    # 網站 CustomEvent 的選填欄位：是 null 時用預設值
+    OPTIONAL = frozenset({"type", "duration", "isInsurable"})
 
 
 @dataclass
@@ -72,13 +113,20 @@ class BasicParams:
     insurancePremium: float = 1_500
     isBankerEnabled: bool = False
 
+    # 網站 BasicParams（lib/calculator.ts）裡的選填欄位，加上只有報告工具才有的 isLeverageEnabled：是 null 時用預設值
+    OPTIONAL = frozenset({"leverageAmount", "leverageRate", "leverageYears", "leverageRecurYears", "isLeverageEnabled",
+                          "isEventsEnabled", "customEvents", "frictionRate", "isInsuranceEnabled", "insurancePremium",
+                          "isBankerEnabled"})
+
     @classmethod
     def from_dict(cls, d: dict) -> "BasicParams":
         d = dict(d or {})
-        events = [CustomEvent(**{k: v for k, v in e.items() if k in CustomEvent.__dataclass_fields__})
-                  for e in d.pop("customEvents", []) or []]
-        known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
-        p = cls(**known)
+        raw_events = d.pop("customEvents", None) or []
+        if not isinstance(raw_events, list):
+            raise ValueError("params.customEvents 應該是一個清單（[...]）")
+        events = [CustomEvent(**_checked_fields(CustomEvent, e, f"params.customEvents[{i}]", CustomEvent.OPTIONAL))
+                  for i, e in enumerate(raw_events)]
+        p = cls(**_checked_fields(cls, d, "params", cls.OPTIONAL))
         p.customEvents = events
         return p
 
@@ -98,9 +146,12 @@ class HousingParams:
     yearsToCompare: int = 50
     graceYears: int = 0
 
+    # 網站 HousingParams 只有寬限期是選填：null 當成沒寫（0 年），和網站一樣
+    OPTIONAL = frozenset({"graceYears"})
+
     @classmethod
     def from_dict(cls, d: dict) -> "HousingParams":
-        return cls(**{k: v for k, v in (d or {}).items() if k in cls.__dataclass_fields__})
+        return cls(**_checked_fields(cls, d or {}, "housingParams", cls.OPTIONAL))
 
 
 @dataclass
@@ -119,7 +170,7 @@ class MCParams:
 
     @classmethod
     def from_dict(cls, d: dict) -> "MCParams":
-        return cls(**{k: v for k, v in (d or {}).items() if k in cls.__dataclass_fields__})
+        return cls(**_checked_fields(cls, d or {}, "mcParams"))
 
 
 # ---------------------------------------------------------------------------
@@ -287,6 +338,13 @@ def effective_grace_years(loan_years, grace_years=0) -> int:
     if not (grace_years > 0) or not (limit > 0):
         return 0
     return math.floor(min(grace_years, limit))
+
+
+def monthly_mortgage_label(grace_years: int) -> str:
+    """每月房貸那個數字的標籤，和網站買房分頁的數字卡（app/simulator/page.tsx）同一句話。
+    grace_years 用試算實際採用的寬限年數（effective_grace_years 的結果）。
+    曾經的問題：PDF 一律印「寬限期後每月房貸」，連沒有寬限期（0 年）的報告也這樣寫，讀的人會以為有寬限期。"""
+    return "每月房貸（寬限期後）" if grace_years > 0 else "每月房貸"
 
 
 def calculate_housing_compare(h: HousingParams) -> list[dict]:

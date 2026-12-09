@@ -210,7 +210,12 @@ def main():
 
     out = args.output or os.path.splitext(order_path)[0] + ".pdf"
     from pdf import build_pdf  # 延後 import：字型註冊只在真的要輸出時做
-    result = compute(order)
+    try:
+        result = compute(order)
+    except ValueError as e:
+        # 參數檔的欄位是 null 或不是數字（engine.py 的 _checked_fields）：直接說是哪個欄位，不印一長串 traceback
+        print(f"參數檔有問題：{e}", file=sys.stderr)
+        sys.exit(2)
     build_pdf(result, out)
     print(f"完成：{out}")
 

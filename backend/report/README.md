@@ -51,6 +51,7 @@ python generate.py my_plan.json -o out.pdf  # 用自己的參數檔產生報告
 | `pdf.py` | reportlab 版面 |
 | `generate.py` | CLI 與各節的白話解讀 |
 | `test_engine_parity.py` | 用原本的 TypeScript 計算器對數字（`python test_engine_parity.py`，需要 Node 24） |
+| `test_order_input.py` | 參數檔的檢查（`python test_order_input.py`）：選填欄位（例如 `graceYears`）是 `null` 時用預設值；必填欄位是 `null` 或不是數字時，停下來並說出是哪個欄位 |
 
 ## 合規邊界
 

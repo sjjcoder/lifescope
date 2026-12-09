@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   CSS_PATH,
+  GRAPHIC_PAIRS,
   TEXT_TOKENS,
   TOGGLE_ON_TOKENS,
   computeContrast,
@@ -84,6 +85,57 @@ describe("light and dark themes in app/globals.css", () => {
   });
 });
 
+/** globals.css 裡某個選擇器的宣告（選擇器清單裡有它就算；@media 裡的規則也找得到） */
+function declarationsOf(cssText: string, selector: string): Record<string, string> {
+  const css = cssText.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = m[1].split(",").map((s) => s.trim());
+    if (!selectors.includes(selector)) continue;
+    const out: Record<string, string> = {};
+    for (const chunk of m[2].split(";")) {
+      const d = chunk.trim().match(/^([\w-]+)\s*:\s*([\s\S]+)$/);
+      if (d) out[d[1]] = d[2].trim();
+    }
+    return out;
+  }
+  throw new Error(`globals.css 找不到 ${selector}`);
+}
+
+// 按鈕的外框、滑桿的軌道、選中的分頁：看得出「這裡有一個可以按、可以拉的東西」，和圖表線一樣要 ≥ 3:1（WCAG 1.4.11）。
+// 曾經的問題：次要按鈕用 --border-subtle（1.15～1.28:1）、滑桿軌道和捲軸共用 --bg-elevated（深色 1.2:1）、
+// 選中的分頁邊框是 --border-accent（不到 2.1:1），三者都沒有列進 GRAPHIC_PAIRS，所以檢查從來沒量過。
+describe("control outlines and slider tracks are measured", () => {
+  const CONTROL_COLORS: Array<{ selector: string; property: string; why: string }> = [
+    { selector: ".btn-secondary", property: "border", why: "次要按鈕外框" },
+    { selector: 'input[type="range"]::-webkit-slider-runnable-track', property: "background", why: "滑桿軌道（Chrome、Safari）" },
+    { selector: 'input[type="range"]::-moz-range-track', property: "background", why: "滑桿軌道（Firefox）" },
+    { selector: ".tab-button.active", property: "border-color", why: "選中的分頁邊框" },
+  ];
+  const { rows } = computeContrast(css);
+
+  for (const { selector, property, why } of CONTROL_COLORS) {
+    test(`${why} uses a color that GRAPHIC_PAIRS measures at ≥ 3:1`, () => {
+      const value = declarationsOf(css, selector)[property] ?? "";
+      const token = value.match(/var\((--[\w-]+)\)/)?.[1];
+      assert.ok(token, `${selector} 的 ${property} 要用 CSS 變數：${value}`);
+      const measured = rows.filter((r) => r.kind === "graphic" && r.fg === token);
+      assert.ok(measured.length > 0, `${token} 沒有列進 scripts/check-contrast.mjs 的 GRAPHIC_PAIRS`);
+      for (const r of measured) assert.ok(r.pass, `${r.where}：深色 ${r.dark.toFixed(2)}、淺色 ${r.light.toFixed(2)}`);
+    });
+  }
+
+  test("the scrollbar keeps --bg-elevated; only the slider track changed", () => {
+    assert.match(declarationsOf(css, "*")["scrollbar-color"] ?? "", /var\(--bg-elevated\)/);
+    assert.ok(GRAPHIC_PAIRS.some((p) => p.fg === "--slider-track"));
+  });
+
+  // 曾經的問題：焦點框只掛在 .chip-button，選中的 chip 沒有那個 class，焦點框變回瀏覽器預設的樣子
+  test("selected and unselected chips share the same 2px focus outline", () => {
+    assert.match(declarationsOf(css, ".chip-size:focus-visible").outline ?? "", /^2px solid var\(--accent-primary\)$/);
+    assert.match(declarationsOf(css, ".chip-button:focus-visible").outline ?? "", /^2px solid var\(--accent-primary\)$/);
+  });
+});
+
 // 對比檢查只量 globals.css 裡的變數。元件裡若直接寫死顏色（text-red-400、#f87171），
 // 或拿沒量過的變數當字色，上面的檢查就形同虛設，所以這裡掃一遍原始碼。
 describe("components only use checked colors for text", () => {
@@ -117,6 +169,35 @@ describe("components only use checked colors for text", () => {
     // 文字底下的半透明調色盤底色（bg-red-500/20、bg-red-500/[0.2]）：Tailwind 4 的調色盤和 globals.css 量的顏色不同，要用 --bg-*-soft
     { why: "Tailwind 調色盤半透明底色", re: new RegExp(`\\bbg-(?:${PALETTE})-\\d{2,3}\\/(?:\\d+|\\[[^\\]]+\\])`) },
   ];
+
+  /**
+   * 把跨行的運算式併成一行再掃（回傳每一段的起始行號與內容）。
+   * 上一行以 : ? = 結尾、或下一行以 ? : 開頭，就是同一個運算式，例如
+   *   color:
+   *     ok ? "var(--text-success)" : "var(--accent-danger)",
+   * 曾經的問題：一行一行掃，這種寫法的字色整個看不到。
+   */
+  function logicalLines(source: string): Array<{ line: number; text: string }> {
+    const out: Array<{ line: number; text: string }> = [];
+    source.split(/\r?\n/).forEach((raw, i) => {
+      const text = raw.trim();
+      const prev = out[out.length - 1];
+      if (prev && text !== "" && (/[:?=]$/.test(prev.text) || /^[?:]/.test(text))) prev.text += ` ${text}`;
+      else out.push({ line: i + 1, text });
+    });
+    return out;
+  }
+
+  /**
+   * 畫字的 SVG／圖表元素（<Label>、<text>、<tspan>）的 fill 就是字色，整個檔案一起比對（屬性常常換行寫）。
+   * 其他元素的 fill 是面積或線條的顏色（例如扇形圖色帶 --chart-band-*，在 check-contrast 當底色層量），不當成字色。
+   */
+  function textElementFills(source: string): Array<{ line: number; value: string }> {
+    return [...source.matchAll(/<(?:Label|text|tspan)\b[^>]*?\bfill=\{?\s*["'`]([^"'`]*)["'`]/g)].map((m) => ({
+      line: source.slice(0, m.index).split("\n").length,
+      value: m[1],
+    }));
+  }
 
   /**
    * Tailwind 任意值 text-[…]：Tailwind 會把它當成字級或字色。字級（text-[15px]、text-[length:…]、clamp/calc）放行；
@@ -157,6 +238,26 @@ describe("components only use checked colors for text", () => {
     return [...new Set(names)].filter((name) => !ALLOWED_TEXT_VARS.has(name));
   }
 
+  /** 整個檔案裡寫死的字色（含跨行的運算式與畫字元素的 fill），每一筆是「行號 說明」 */
+  function hardCodedColorsIn(source: string): string[] {
+    return [
+      ...logicalLines(source).flatMap(({ line, text }) => findHardCodedColors(text).map((p) => `${line} ${p}`)),
+      ...textElementFills(source)
+        .filter(({ value }) => !/^(?:var\(--[\w-]+\)|inherit|currentColor)$/.test(value.trim()))
+        .map(({ line, value }) => `${line} 畫字元素寫死的 fill：${value}`),
+    ];
+  }
+
+  /** 整個檔案裡拿來當字色、但不在量過清單裡的 CSS 變數，每一筆是「行號 變數」 */
+  function uncheckedTextVarsIn(source: string): string[] {
+    return [
+      ...logicalLines(source).flatMap(({ line, text }) => findUncheckedTextVars(text).map((name) => `${line} ${name}`)),
+      ...textElementFills(source).flatMap(({ line, value }) =>
+        [...value.matchAll(/var\((--[\w-]+)\)/g)].map((v) => v[1]).filter((name) => !ALLOWED_TEXT_VARS.has(name)).map((name) => `${line} ${name}`),
+      ),
+    ];
+  }
+
   test("the scanners catch the patterns they are meant to catch", () => {
     for (const bad of [
       'className="text-red-400"',
@@ -190,12 +291,29 @@ describe("components only use checked colors for text", () => {
     assert.deepEqual(findUncheckedTextVars('style={{ color: "var(--text-primary)", background: "var(--bg-card)" }}'), []);
   });
 
+  // 曾經的盲點：一行一行掃，字色寫成跨行的三元式、或 <Label> 的 fill 換行寫，都看不到。
+  test("multi-line expressions and text element fills are scanned too", () => {
+    const multiLineTernary = 'style={{\n  color:\n    ok ? "var(--text-success)" : "var(--accent-danger)",\n}}';
+    assert.deepEqual(uncheckedTextVarsIn(multiLineTernary), ["2 --accent-danger"]);
+    const leadingOperators = "const s = {\n  color: ok\n    ? 'var(--text-success)'\n    : 'var(--bg-card)',\n};";
+    assert.deepEqual(uncheckedTextVarsIn(leadingOperators), ["2 --bg-card"]);
+    assert.notDeepEqual(hardCodedColorsIn('style={{\n  color:\n    "#f87171",\n}}'), []);
+
+    const label = '<Label\n  value="0 元"\n  fill="var(--accent-danger)"\n/>';
+    assert.deepEqual(uncheckedTextVarsIn(label), ["1 --accent-danger"]);
+    assert.notDeepEqual(hardCodedColorsIn('<text\n  x={4}\n  fill={"#f87171"}\n>'), []);
+    assert.deepEqual(uncheckedTextVarsIn('<Label value="x" fill="var(--text-primary)" />'), []);
+    // 面積、線條的 fill 不是字色
+    assert.deepEqual(uncheckedTextVarsIn('<Area dataKey="p90" fill="var(--chart-band-outer)" />'), []);
+    assert.deepEqual(hardCodedColorsIn('<Area dataKey="p90" fill="var(--chart-band-outer)" />'), []);
+    // 一般的換行（沒有接續運算子）不會把下一行併進來
+    assert.deepEqual(uncheckedTextVarsIn('<StatCard color="var(--accent-secondary)"\n/>\n<div style={{ background: "var(--accent-primary-dim)" }} />'), []);
+  });
+
   test("no hard-coded text colors or palette tints in app/ and components/", () => {
     const problems: string[] = [];
     for (const file of files) {
-      readFileSync(file, "utf8").split(/\r?\n/).forEach((line, i) => {
-        for (const p of findHardCodedColors(line)) problems.push(`${relative(ROOT, file)}:${i + 1} ${p}`);
-      });
+      for (const p of hardCodedColorsIn(readFileSync(file, "utf8"))) problems.push(`${relative(ROOT, file)}:${p}`);
     }
     assert.deepEqual(problems, []);
   });
@@ -203,9 +321,7 @@ describe("components only use checked colors for text", () => {
   test("text colors from CSS variables are all in the checked list", () => {
     const problems: string[] = [];
     for (const file of files) {
-      readFileSync(file, "utf8").split(/\r?\n/).forEach((line, i) => {
-        for (const name of findUncheckedTextVars(line)) problems.push(`${relative(ROOT, file)}:${i + 1} ${name}`);
-      });
+      for (const p of uncheckedTextVarsIn(readFileSync(file, "utf8"))) problems.push(`${relative(ROOT, file)}:${p}`);
     }
     assert.deepEqual(problems, []);
   });
