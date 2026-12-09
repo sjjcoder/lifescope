@@ -21,7 +21,7 @@ from reportlab.platypus import (Image, KeepTogether, PageBreak, Paragraph, Simpl
                                 TableStyle)
 
 from charts import find_cjk_font
-from engine import format_twd
+from engine import format_twd, monthly_mortgage_label
 
 INK = colors.HexColor("#0b0b0b")
 INK_2 = colors.HexColor("#52514e")
@@ -258,12 +258,12 @@ def build_pdf(result: dict, output_path: str) -> None:
                 (format_twd(h["rows"][-1]["rentNetWorth"]), f"{hp.yearsToCompare} 年後租屋淨資產"),
                 (format_twd(h["rows"][-1]["buyNetWorth"]), f"{hp.yearsToCompare} 年後買房淨資產"),
                 (h["crossover_text"], "買房追過租屋的年份"),
-                (format_twd(h["monthly_mortgage"]), "寬限期後每月房貸"),
+                (format_twd(h["monthly_mortgage"]), monthly_mortgage_label(h["grace_years"])),
             ], W),
             Spacer(1, 3 * mm),
             P(h["commentary"], "body"),
             Spacer(1, 2 * mm),
-            # 寬限期印試算實際用的年數（和圖表、「寬限期後每月房貸」一致）；和輸入不同時附上說明
+            # 寬限期印試算實際用的年數（和圖表、上面的「每月房貸（寬限期後）」一致）；和輸入不同時附上說明
             P(f"假設：房價 {format_twd(hp.housePrice)}、頭期款 {hp.downPaymentPercent:g}%、房貸 {hp.loanRate:g}% / {hp.loanYears} 年"
               f"（寬限 {h['grace_years']} 年）、月租 {format_twd(hp.monthlyRent)} 年漲 {hp.rentIncreaseRate:g}%、"
               f"房價年漲 {hp.houseAppreciationRate:g}%、維護費 {hp.maintenanceRate:g}%、投資報酬 {hp.investReturn:g}%。"

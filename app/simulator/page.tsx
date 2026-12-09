@@ -31,11 +31,23 @@ import {
   getServerScenarios,
   subscribeScenarios,
   saveScenario,
-  deleteScenario,
-  cloneScenario,
+  removeScenario,
   canSaveMore,
+  toLoadedBasicParams,
+  toLoadedHousingParams,
+  toLoadedLifeStages,
+  toLoadedMcParams,
   Scenario,
 } from "@/lib/scenarios";
+import { newDefaultBasicParams, newDefaultHousingParams } from "@/lib/defaults";
+import {
+  TAB_ORDER,
+  type TabId,
+  classifyTabUrlChange,
+  nextTabIndex,
+  tabFromParam,
+  tabQueryFor,
+} from "@/lib/simulatorTabs";
 import {
   CompactInput,
   StatCard,
@@ -66,9 +78,6 @@ const MARKET_PRESETS = [
 ];
 
 const STAGE_LABELS = ["🧒 年輕養成期", "👨‍👩‍👧 家庭壯年期", "🧓 退休空巢期"];
-
-type TabId = "basic" | "goal" | "mc" | "housing";
-const TAB_ORDER: TabId[] = ["basic", "goal", "mc", "housing"];
 
 // 蒙地卡羅結果先驗證形狀再進 state：引擎改版或 Worker 回傳的內容不對時，不會在 render 期間 TypeError 白屏。
 function isMCResult(value: unknown): value is MCResult {
@@ -104,8 +113,6 @@ const FAMILY_OPTIONS = [
 
 function SimulatorContent() {
   const searchParams = useSearchParams();
-  const tabFromParam = (v: string | null): TabId =>
-    v === "housing" || v === "mc" || v === "goal" ? v : "basic";
   const [activeTab, setActiveTab] = useState<TabId>(() => tabFromParam(searchParams.get("tab")));
 
   // 網址的 ?tab= 變了（例如從頁尾或導覽列連進來）就切到那個分頁。
@@ -119,15 +126,12 @@ function SimulatorContent() {
   // 用分頁列（點或方向鍵）換分頁時，網址的 ?tab= 也要跟著換。曾經的問題：只換畫面不換網址，網址停在舊分頁；
   // 之後點頁尾連回那個舊網址，Next.js 認為網址沒變，useSearchParams 回傳同一個物件，分頁不會切、畫面也不會捲，點了像沒反應。
   // 用 history.replaceState（Next 16 文件「Native History API」）：不重新載入、不多一筆「上一頁」，useSearchParams 會跟著更新。
-  // 這種分頁列自己改的網址不捲動（使用者正看著分頁列），所以先記下改成的 query，下面的 effect 看到同一份就跳過。
+  // 這種分頁列自己改的網址不捲動（使用者正看著分頁列），所以先記下改成的 query，下面的 effect 用它判斷（lib/simulatorTabs.ts）。
   const tabButtonQuery = useRef<string | null>(null);
   const selectTab = (id: TabId) => {
     setActiveTab(id);
-    const params = new URLSearchParams(window.location.search);
-    if (id === "basic") params.delete("tab"); // 和頁尾的「複利試算」連結（/simulator）同一個網址
-    else params.set("tab", id);
-    const query = params.toString();
-    if (query === window.location.search.replace(/^\?/, "")) return;
+    const query = tabQueryFor(window.location.search, id);
+    if (query === null) return;
     tabButtonQuery.current = query;
     window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
   };
@@ -139,8 +143,13 @@ function SimulatorContent() {
   useEffect(() => {
     if (scrolledForParams.current === tabSearchParams) return;
     scrolledForParams.current = tabSearchParams;
-    const fromTabButton = tabButtonQuery.current === tabSearchParams.toString();
-    tabButtonQuery.current = null;
+    // 快速連按方向鍵時，上一下的 commit 和這個 effect 之間可能又按了一下：用 location 判斷最近一次改網址的是誰（見 classifyTabUrlChange）
+    const { fromTabButton, nextPending } = classifyTabUrlChange(
+      tabButtonQuery.current,
+      window.location.search.replace(/^\?/, ""),
+      tabSearchParams.toString(),
+    );
+    tabButtonQuery.current = nextPending;
     if (fromTabButton) return;
     document.getElementById(`tab-${activeTab}`)?.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
@@ -166,12 +175,7 @@ function SimulatorContent() {
 
   // 分頁列的方向鍵導覽（WAI-ARIA tabs pattern）
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const idx = TAB_ORDER.indexOf(activeTab);
-    let next: number | null = null;
-    if (e.key === "ArrowRight") next = (idx + 1) % TAB_ORDER.length;
-    else if (e.key === "ArrowLeft") next = (idx - 1 + TAB_ORDER.length) % TAB_ORDER.length;
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = TAB_ORDER.length - 1;
+    const next = nextTabIndex(e.key, TAB_ORDER.indexOf(activeTab), TAB_ORDER.length);
     if (next === null) return;
     e.preventDefault();
     selectTab(TAB_ORDER[next]);
@@ -205,27 +209,8 @@ function SimulatorContent() {
   const [targetAssets, setTargetAssets] = useState(30000000); // 預設 3,000 萬
   const [targetYears, setTargetYears] = useState(20); // 預設 20 年
 
-  // Basic params
-  const [basicParams, setBasicParams] = useState<BasicParams>({
-    currentAssets: 500000,
-    monthlyIncome: 50000,
-    monthlyExpense: 30000,
-    monthlyInvestment: 15000,
-    annualReturn: 7,
-    investmentYears: 30,
-    inflationRate: 2,
-    salaryGrowthRate: 3,
-    leverageAmount: 0,
-    leverageRate: 2.5,
-    leverageYears: 7,
-    leverageRecurYears: 0,
-    isEventsEnabled: false,
-    customEvents: [],
-    frictionRate: 0.3,
-    isInsuranceEnabled: false,
-    insurancePremium: 1500,
-    isBankerEnabled: false,
-  });
+  // Basic params（預設值在 lib/defaults.ts，載入劇本時缺的欄位也用同一份補齊）
+  const [basicParams, setBasicParams] = useState<BasicParams>(newDefaultBasicParams);
 
   const [isLeverageEnabled, setIsLeverageEnabled] = useState(false);
 
@@ -236,21 +221,8 @@ function SimulatorContent() {
     { endYear: 50, familySize: 2 },
   ]);
 
-  // Housing params
-  const [housingParams, setHousingParams] = useState<HousingParams>({
-    initialCapital: 5000000,
-    housePrice: 15000000,
-    downPaymentPercent: 20,
-    loanRate: 2.1,
-    loanYears: 30,
-    monthlyRent: 18000,
-    rentIncreaseRate: 2,
-    investReturn: 7,
-    maintenanceRate: 1,
-    houseAppreciationRate: 2,
-    yearsToCompare: 50,
-    graceYears: 0,
-  });
+  // Housing params（預設值在 lib/defaults.ts）
+  const [housingParams, setHousingParams] = useState<HousingParams>(newDefaultHousingParams);
 
   const [mcParams, setMcParams] = useState<MCParams>({
     phase: "accumulation",
@@ -478,43 +450,30 @@ function SimulatorContent() {
   };
 
   const handleLoad = (saved: Scenario) => {
-    // 先複製一份：存檔清單只能拿來顯示，畫面的 state 不能和它共用物件（改人生事件時才不會連存檔一起改到）
-    const scenario = cloneScenario(saved);
-    setBasicParams({
-      frictionRate: 0.3,
-      isInsuranceEnabled: false,
-      insurancePremium: 1500,
-      isBankerEnabled: false,
-      ...scenario.params,
-    });
-    if (scenario.housingParams) {
-      setHousingParams({
-        graceYears: 0,
-        ...scenario.housingParams,
-      });
-    }
-    if (scenario.mcParams) {
-      setMcParams((prev) => ({
-        ...prev,
-        ...scenario.mcParams,
-        isJumpEnabled: scenario.mcParams?.isJumpEnabled || false,
-        isScenarioEnabled: scenario.mcParams?.isScenarioEnabled || false,
-        blackSwanYear: Math.max(1, scenario.mcParams?.blackSwanYear || 1), // 舊劇本可能存了 0
-      }));
-    }
-    if (Array.isArray(scenario.lifeStages) && scenario.lifeStages.length === 3) {
-      setLifeStages(scenario.lifeStages);
-    }
-    setIsLeverageEnabled((scenario.params.leverageAmount || 0) > 0);
-    showSaveMessage(`✅ 已載入「${scenario.name}」`, "success");
+    // toLoaded*() 從預設值出發，只採用型別對的欄位，而且一律產生新物件：
+    // - 舊劇本缺欄位（例如 2026-04-21 以前沒有 salaryGrowthRate）不會讓輸入框拿到 undefined 而整頁崩潰
+    // - 畫面的 state 不和存檔清單共用物件（改人生事件時才不會連存檔一起改到）
+    const params = toLoadedBasicParams(saved.params);
+    setBasicParams(params);
+    if (saved.housingParams) setHousingParams(toLoadedHousingParams(saved.housingParams));
+    if (saved.mcParams) setMcParams((prev) => toLoadedMcParams(prev, saved.mcParams));
+    const stages = toLoadedLifeStages(saved.lifeStages);
+    if (stages) setLifeStages(stages);
+    setIsLeverageEnabled((params.leverageAmount || 0) > 0);
+    showSaveMessage(`✅ 已載入「${saved.name}」`, "success");
   };
 
 
   const handleDelete = (id: string) => {
-    // 回傳 false 但劇本還在清單上＝瀏覽器不讓網站寫入（劇本已經不在，例如別的分頁刪掉了，就不用提示）
-    if (!deleteScenario(id) && getScenarios().some((s) => s.id === id)) {
+    const result = removeScenario(id);
+    if (result.ok) {
+      // 曾經的問題：刪除成功時什麼都不說，先前「最多只能存 3 組」的紅框還留著，和「已存 2/3 組」同時出現。
+      // 換成成功訊息：舊的錯誤被蓋掉、2 秒後自動收掉，螢幕閱讀器也聽得到刪除結果。
+      showSaveMessage(`✅ 已刪除「${result.name}」`, "success");
+    } else if (result.reason === "storage") {
       showSaveMessage("沒有刪除成功：這個瀏覽器不讓網站改資料。請到瀏覽器設定允許這個網站儲存資料，再試一次。", "error");
     }
+    // missing：劇本已經不在（例如別的分頁刪掉了），不用提示
   };
 
   const handleEventClick = useCallback((year: number, index: number) => {

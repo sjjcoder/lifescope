@@ -111,6 +111,18 @@ describe("formatting helpers", () => {
     assert.equal(groupThousands(-20000), "-20,000");
   });
 
+  // 曾經的問題：String(1e21) 是 "1e+21"，插完逗號變成「1e+21 兆元」「9.999,999,999,999,999e+24 億」
+  test("groupThousands never shows scientific notation; NaN and Infinity stay as they are", () => {
+    assert.equal(groupThousands(1e21), "1,000,000,000,000,000,000,000");
+    assert.equal(groupThousands(-1e21), "-1,000,000,000,000,000,000,000");
+    assert.equal(groupThousands(123_456.9), "123,456");
+    for (const n of [1e21, 1e25, 1e30, 1e33, 1.7976931348623157e308]) {
+      assert.match(groupThousands(n), /^[\d,]+$/, String(n));
+    }
+    assert.equal(groupThousands(Number.NaN), "NaN");
+    assert.equal(groupThousands(Number.POSITIVE_INFINITY), "Infinity");
+  });
+
   test("formatMoney 在 1 萬以下補上「元」", () => {
     assert.equal(formatMoney(5000), "5,000 元");
     assert.equal(formatMoney(25_000), "2.5 萬");

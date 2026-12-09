@@ -301,7 +301,26 @@ const CHOICE_SURFACES = [
   { name: "卡片", layers: GLASS_ON_PAGE },
 ];
 
-/** 圖表的線條與參考線、開關、選中的框與焦點框（圖形，≥ 3:1）：線條本身都不加透明度，底下疊的是它實際畫在上面的東西 */
+// 次要按鈕（.btn-secondary）實際放的底色：首頁（頁面、步驟區、結尾區 12% 光暈）、導覽列與手機選單、卡片裡（存檔、工具卡、錯誤頁）
+const BUTTON_SURFACES = [
+  { name: "頁面", layers: ["--bg-primary"] },
+  { name: "區塊底（首頁步驟區、手機選單）", layers: ["--bg-secondary"] },
+  { name: "導覽列", layers: ["--bg-primary", "--bg-nav"] },
+  { name: "卡片（在頁面上）", layers: GLASS_ON_PAGE },
+  { name: "卡片（在區塊底上）", layers: ["--bg-secondary", "--bg-glass"] },
+  { name: "實心卡片", layers: ["--bg-card"] },
+  { name: "首頁結尾區（12% 青綠光暈）", layers: ["--bg-primary", { color: "--accent-primary", alpha: 0.12 }] },
+];
+
+// 滑桿軌道實際放的底色：毛玻璃卡片、區塊底上的卡片、實心卡片、卡片裡的說明框（InfoBox 3% 淡底，最暗的一種）
+const TRACK_SURFACES = [
+  { name: "卡片（在頁面上）", layers: GLASS_ON_PAGE },
+  { name: "卡片（在區塊底上）", layers: ["--bg-secondary", "--bg-glass"] },
+  { name: "實心卡片", layers: ["--bg-card"] },
+  ...INFOBOX_TINTS.map((tint) => ({ name: `說明框（${tint} 3% 淡底）`, layers: [...GLASS_ON_PAGE, { color: tint, alpha: 0.03 }] })),
+];
+
+/** 圖表的線條與參考線、開關、選中的框與焦點框、次要按鈕外框、滑桿軌道（圖形，≥ 3:1）：線條本身都不加透明度，底下疊的是它實際畫在上面的東西 */
 export const GRAPHIC_PAIRS = [
   { where: "圖表線：帳面淨資產、租屋、要達成目標的步調（卡片上）", fg: "--accent-primary", layers: GLASS_ON_PAGE },
   { where: "圖表線：投資帳戶總市值、買房、目標線、扇形外圈邊線（卡片上）", fg: "--accent-secondary", layers: GLASS_ON_PAGE },
@@ -332,6 +351,13 @@ export const GRAPHIC_PAIRS = [
   ...CHOICE_SURFACES.map(({ name, layers }) => ({ where: `選中的按鈕邊框（${name}）`, fg: "--accent-primary", layers })),
   // 市場假設等 chip 的鍵盤焦點框（2px --accent-primary 外框）
   { where: "chip 按鈕的鍵盤焦點框（卡片上）", fg: "--accent-primary", layers: GLASS_ON_PAGE },
+  // 次要按鈕（.btn-secondary）的外框：看得出那是一顆按鈕。底色是它實際出現的地方
+  ...BUTTON_SURFACES.map(({ name, layers }) => ({ where: `次要按鈕外框（${name}）`, fg: "--border-button", layers })),
+  // 滑桿軌道：看得出滑桿在哪裡、有多長。滑桿放在卡片裡，也會放在說明框（3% 淡底）裡
+  ...TRACK_SURFACES.map(({ name, layers }) => ({ where: `滑桿軌道（${name}）`, fg: "--slider-track", layers })),
+  // 試算頁分頁列：選中那一頁的邊框（分頁列的底是 --bg-secondary；邊框內側是選中的淡底）
+  { where: "選中的分頁邊框（分頁列底色上）", fg: "--accent-primary", layers: ["--bg-secondary"] },
+  { where: "選中的分頁邊框（選中的淡底上）", fg: "--accent-primary", layers: ["--bg-secondary", "--accent-primary-dim"] },
 ];
 
 // ---------- 計算 ----------
@@ -390,7 +416,7 @@ function printReport({ rows, lightDiffs }) {
     out.push(`    ${pass ? "OK " : "NG "} ${where}：深色最低 ${worstDark.dark.toFixed(2)}（${worstDark.fg}）、淺色最低 ${worstLight.light.toFixed(2)}（${worstLight.fg}）`);
   }
   out.push("");
-  out.push("4. 圖形：圖表線條（在卡片上，或在它實際蓋過的色帶／漸層上）、開關、選中的框與焦點框");
+  out.push("4. 圖形：圖表線條（在卡片上，或在它實際蓋過的色帶／漸層上）、開關、選中的框與焦點框、次要按鈕外框、滑桿軌道");
   for (const r of rows.filter((x) => x.kind === "graphic")) {
     out.push(`    ${r.pass ? "OK " : "NG "} ${r.where}：${r.fg}  ${fmt(r.dark)} / ${fmt(r.light)}`);
   }

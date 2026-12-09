@@ -11,18 +11,26 @@ function decimalsOf(n: number): number {
   return dot === -1 ? 0 : text.length - dot - 1;
 }
 
+/** 浮點誤差的容許量（以「格數」計）：0.15 / 0.1 算出 1.4999999999999998，仍要當成剛好在兩格中間 */
+const GRID_EPSILON = 1e-9;
+
 /**
  * 照 HTML 規格算滑桿的值：先夾在 [min, max]，再對齊到最近的 min + n × step；
  * 剛好在兩格中間時取大的那格；max 不在格點上時，超過 max 的那格往下退一格。
+ * 屬性無效時也照規格：min 不是有限數用 0、max 不是有限數用 100、max 比 min 小就等於 min、step 不是正的有限數用 1。
+ *
+ * 曾經的問題：直接拿浮點數比大小與四捨五入。0 + 3 × 0.1 = 0.30000000000000004 被當成超過 max 0.3，退回 0.2；
+ * 0.15 / 0.1 = 1.4999999999999998，兩格正中間被捨到下面那格。現在比較時都留 GRID_EPSILON 的容許量。
  */
 export function snapToRange(value: number, min: number, max: number, step: number): number {
-  if (!Number.isFinite(value) || max < min) return min;
-  let v = Math.min(Math.max(value, min), max);
-  if (step > 0) {
-    v = min + Math.round((v - min) / step) * step;
-    if (v > max) v -= step;
-    if (v < min) v = min;
-  }
-  const decimals = Math.max(decimalsOf(step), decimalsOf(min));
+  const lo = Number.isFinite(min) ? min : 0;
+  const hi = Math.max(Number.isFinite(max) ? max : 100, lo);
+  if (!Number.isFinite(value)) return lo;
+  const s = Number.isFinite(step) && step > 0 ? step : 1;
+  let v = Math.min(Math.max(value, lo), hi);
+  v = lo + Math.round((v - lo) / s + GRID_EPSILON) * s;
+  if (v - hi > s * GRID_EPSILON) v -= s;
+  if (v < lo) v = lo;
+  const decimals = Math.max(decimalsOf(s), decimalsOf(lo));
   return Number(v.toFixed(decimals));
 }

@@ -1,44 +1,18 @@
 "use client";
 
 import React, { useId, useState } from "react";
-import { formatMoneyReading } from "@/lib/money";
+import { MAX_MONEY_INPUT, formatMoneyReading } from "@/lib/money";
 import { snapToRange } from "@/lib/slider";
+import {
+  formatNumber,
+  getDecimalPlaces,
+  parseDraftNumber,
+  parseFormattedNumber,
+  roundToDecimals,
+} from "@/lib/numberInput";
 
-// 格式化完整數字（帶千分位）。decimals > 0 時保留該位數的小數（供 step 為小數的欄位，如摩擦損耗 0.1% 使用）。
-export function formatNumber(num: number, decimals: number = 0): string {
-  if (decimals <= 0) return Math.round(num).toLocaleString("zh-TW");
-  const fixed = Number(num.toFixed(decimals));
-  return fixed.toLocaleString("zh-TW", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-}
-
-// 依 step 大小推算應保留的小數位數（0.1 -> 1, 0.5 -> 1, 1 或 5000 -> 0）
-function getDecimalPlaces(step: number): number {
-  if (!Number.isFinite(step) || step === 0) return 0;
-  const str = step.toString();
-  const dotIndex = str.indexOf(".");
-  return dotIndex === -1 ? 0 : str.length - dotIndex - 1;
-}
-
-// 依小數位數四捨五入，避免浮點數加減（如 0.1 + 0.2）造成的誤差殘留
-function roundToDecimals(value: number, decimals: number): number {
-  return decimals > 0 ? Number(value.toFixed(decimals)) : Math.round(value);
-}
-
-// 把使用者輸入的千分位字串轉回數字：先濾掉逗號等格式字元，保留負號與小數點
-function parseFormattedNumber(raw: string): number {
-  const cleaned = raw.replace(/,/g, "").trim();
-  const n = Number(cleaned);
-  return Number.isFinite(n) ? n : 0;
-}
-
-// 打字途中的內容轉成數字：空白或不是數字時回傳 NaN（讀數會顯示「請輸入數字」，而不是假裝成 0）
-function parseDraftNumber(raw: string): number {
-  const cleaned = raw.replace(/,/g, "").trim();
-  return cleaned === "" ? NaN : Number(cleaned);
-}
+// 格式化與解析放在 lib/numberInput.ts（node --test 才測得到）；formatNumber 其他元件也從這裡 import
+export { formatNumber };
 
 /** 單位是「元」的欄位要在下方顯示「= 1,250 萬元」的白話讀數 */
 function isMoneyUnit(unit: string): boolean {
@@ -216,7 +190,7 @@ export function SliderInput({
   };
 
   const handleIncrement = () => {
-    const newVal = roundToDecimals(localValue + step, decimals);
+    const newVal = Math.min(MAX_MONEY_INPUT, roundToDecimals(localValue + step, decimals));
     if (newVal > currentMax) {
       setCurrentMax(Math.ceil(newVal * 1.5));
     }
@@ -262,6 +236,9 @@ export function SliderInput({
             ariaLabel={label}
             ariaDescribedBy={isMoney ? readingId : undefined}
             min={min}
+            // 數字框可以打超過滑桿最大值的數字（滑桿會跟著放大），但要有硬上限：打 1.5e308 這類數字時，
+            // 放大後的滑桿上限 Math.ceil(v × 1.5) 會變成 Infinity，白話讀數也不再精確。上限見 lib/money.ts 的 MAX_MONEY_INPUT。
+            max={MAX_MONEY_INPUT}
             decimals={decimals}
             className="input-field text-right !w-32 !py-1 !px-2 number-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           />

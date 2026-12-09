@@ -2,7 +2,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { formatMoneyReading, formatWanCell } from "../lib/money.ts";
+import { MAX_MONEY_INPUT, clampMoneyInput, formatMoneyReading, formatWanCell } from "../lib/money.ts";
 
 describe("formatMoneyReading (live readout under money inputs)", () => {
   test("whole 萬 amounts end with 萬元", () => {
@@ -77,5 +77,34 @@ describe("formatWanCell (numbers in the chart tables)", () => {
 
   test("not a finite number shows a dash", () => {
     assert.equal(formatWanCell(Number.NaN), "—");
+  });
+});
+
+// 曾經的問題：數字框沒有上限。打 1.5e308 時滑桿放大後的上限 Math.ceil(v × 1.5) 變成 Infinity；
+// 打 33 位數時讀數是「1e+21 兆元」，表格是「1e+22 億」（groupThousands 用 String() 轉出科學記號）。
+describe("very large amounts", () => {
+  test("readouts and table cells never show scientific notation", () => {
+    for (const amount of [1e21, 1e25, 1e30, 1e33, -1e33]) {
+      assert.doesNotMatch(formatMoneyReading(amount) ?? "", /e\+|e-/i, String(amount));
+      assert.doesNotMatch(formatWanCell(amount), /e\+|e-/i, String(amount));
+    }
+    assert.equal(formatMoneyReading(1e33), "1,000,000,000,000,000,000,000 兆元");
+  });
+
+  test("the input cap is 1,000 兆元, reads exactly, and keeps the expanded slider max finite", () => {
+    assert.equal(MAX_MONEY_INPUT, 1e15);
+    assert.ok(MAX_MONEY_INPUT < Number.MAX_SAFE_INTEGER, "上限要在 2^53 以內，讀數才精確");
+    assert.equal(formatMoneyReading(MAX_MONEY_INPUT), "1,000 兆元");
+    assert.equal(formatMoneyReading(MAX_MONEY_INPUT - 1), "999 兆 9,999 億 9,999 萬 9,999 元");
+    assert.ok(Number.isFinite(Math.ceil(clampMoneyInput(1.5e308) * 1.5)));
+  });
+
+  test("clampMoneyInput keeps amounts within ±1,000 兆元", () => {
+    assert.equal(clampMoneyInput(12_500_000), 12_500_000);
+    assert.equal(clampMoneyInput(-800_000), -800_000);
+    assert.equal(clampMoneyInput(1.5e308), MAX_MONEY_INPUT);
+    assert.equal(clampMoneyInput(Number.POSITIVE_INFINITY), MAX_MONEY_INPUT);
+    assert.equal(clampMoneyInput(-1e400), -MAX_MONEY_INPUT);
+    assert.equal(clampMoneyInput(Number.NaN), 0);
   });
 });

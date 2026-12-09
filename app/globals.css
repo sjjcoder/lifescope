@@ -16,8 +16,11 @@
   --bg-secondary: #111827;
   --bg-card: #1a2332;
   --bg-card-hover: #212d3f;
-  /* --bg-elevated 不放字，只畫滑桿的軌道和捲軸。 */
+  /* --bg-elevated 不放字，只畫捲軸。 */
   --bg-elevated: #243044;
+  /* 滑桿的軌道（WCAG 1.4.11 ≥ 3:1，看得出滑桿在哪裡、多長）。原本和捲軸共用 --bg-elevated，深色主題下軌道對卡片只有 1.2:1。
+     另外設一個變數，捲軸維持原本的顏色。淺色沿用原本的 #7F8EA3（卡片上 3.3:1）。圓鈕對卡片 ≥ 7:1，不靠圓鈕對軌道分辨位置。 */
+  --slider-track: #6B7A90;
   /* 開關（SimulatorInputs.tsx 的 ToggleTrack）：圓鈕固定是白色。關閉時軌道用 --toggle-off，打開時用各區塊的 --toggle-on-*。
      開、關兩種狀態、兩套主題都要 ≥ 3:1（WCAG 1.4.11）：白色圓鈕對軌道（看得出圓鈕在左邊還是右邊），軌道對卡片（看得出開關在哪裡、開了沒有）。
      不要用 Tailwind 的 bg-emerald-500 這類固定色：琥珀、翠綠在淺色卡片上，連白色圓鈕都只有 2.1～2.5:1。
@@ -95,6 +98,10 @@
   /* 給獨立於卡片/輸入框邊框之外的「輕量按鈕」用，比 --border-subtle 更可見，避免看起來像純文字 */
   --border-chip: rgba(148, 163, 184, 0.35);
   --bg-chip: rgba(148, 163, 184, 0.06);
+  /* 次要按鈕（.btn-secondary：存檔、首頁與導覽列的「開始試算」等）的外框。不透明、兩套主題同一個顏色，
+     在頁面、區塊底、卡片、導覽列、首頁結尾的光暈上都 ≥ 3:1（scripts/check-contrast.mjs 的圖形段有量）。
+     原本用 --border-subtle（只有 1.15～1.28:1），長輩看不出那是一顆按鈕。 */
+  --border-button: #6B7A90;
 
   /* Shadows */
   --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.3);
@@ -114,6 +121,7 @@
     --bg-card: #FFFFFF;
     --bg-card-hover: #F3F6FA;
     --bg-elevated: #7F8EA3;
+    --slider-track: #7F8EA3;
     --toggle-on-amber: #9A3F07;
     --toggle-on-emerald: #066B4D;
     --bg-glass: rgba(255, 255, 255, 0.92);
@@ -165,6 +173,7 @@
   --bg-card: #FFFFFF;
   --bg-card-hover: #F3F6FA;
   --bg-elevated: #7F8EA3;
+  --slider-track: #7F8EA3;
   --toggle-on-amber: #9A3F07;
   --toggle-on-emerald: #066B4D;
   --bg-glass: rgba(255, 255, 255, 0.92);
@@ -217,6 +226,7 @@
     --bg-card: #FFFFFF;
     --bg-card-hover: #F3F6FA;
     --bg-elevated: #7F8EA3;
+    --slider-track: #7F8EA3;
     --toggle-on-amber: #9A3F07;
     --toggle-on-emerald: #066B4D;
     --bg-glass: rgba(255, 255, 255, 0.92);
@@ -361,7 +371,7 @@ body {
   font-weight: 500;
   padding: 12px 28px;
   border-radius: 12px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-button);
   cursor: pointer;
   transition: all 0.3s ease;
 }
@@ -417,12 +427,12 @@ input[type="range"] {
 }
 input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
-  background: var(--bg-elevated);
+  background: var(--slider-track);
   border-radius: 3px;
 }
 input[type="range"]::-moz-range-track {
   height: 6px;
-  background: var(--bg-elevated);
+  background: var(--slider-track);
   border-radius: 3px;
 }
 input[type="range"]::-webkit-slider-thumb {
@@ -479,8 +489,10 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   color: var(--text-primary);
 }
 /* 鍵盤焦點框要清楚（易讀標準 §2、WCAG 1.4.11 ≥ 3:1）。原本的 3px --accent-primary-dim 陰影對卡片只有 1.15～1.35:1，幾乎看不見；
-   --accent-primary 對卡片是 7:1 以上（scripts/check-contrast.mjs 的圖形段有量）。 */
-.chip-button:focus-visible {
+   --accent-primary 對卡片是 7:1 以上（scripts/check-contrast.mjs 的圖形段有量）。
+   掛在 .chip-size 上（選中、沒選中都有）：以前只掛在 .chip-button，選中的那顆沒有 chip-button，焦點框變回瀏覽器預設的樣子，兩種長得不一樣。 */
+.chip-button:focus-visible,
+.chip-size:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
 }
@@ -630,10 +642,13 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   color: var(--text-primary);
   background: var(--bg-card);
 }
+/* 選中的分頁：邊框用 --accent-primary（區塊底上 ≥ 6:1）並加粗。原本邊框是半透明的 --border-accent（不到 2.1:1），
+   淡底和字色也都和沒選中的差不到 3:1，只看得出「好像有點不一樣」（比照 ChoiceButtons：選中要有 ≥ 3:1 的強調色邊框）。 */
 .tab-button.active {
   background: var(--accent-primary-dim);
   color: var(--accent-primary);
-  border-color: var(--border-accent);
+  border-color: var(--accent-primary);
+  font-weight: 600;
 }
 
 /* Number formatting */

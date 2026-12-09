@@ -35,10 +35,16 @@ export interface MCSummary {
   detail: string;
 }
 
-/** 千分位（不依賴瀏覽器語系設定，Node 測試與瀏覽器輸出一致） */
+/**
+ * 千分位（不依賴瀏覽器語系設定，Node 測試與瀏覽器輸出一致）。
+ * 整數部分用 BigInt 轉成字串：String(1e21) 是 "1e+21"，以前插完逗號會變成「1e+21 兆元」「9.999,999…e+24 億」。
+ * BigInt(NaN／Infinity) 會丟錯，所以不是有限數時照舊用 String（NaN、Infinity 原樣顯示）。
+ */
 export function groupThousands(n: number): string {
   const sign = n < 0 ? "-" : "";
-  return sign + String(Math.abs(Math.trunc(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const abs = Math.abs(n);
+  const digits = Number.isFinite(abs) ? BigInt(Math.trunc(abs)).toString() : String(abs);
+  return sign + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
 /**
