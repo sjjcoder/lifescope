@@ -13,10 +13,10 @@
     "check:contrast": "node scripts/check-contrast.mjs"
   },
   "dependencies": {
+    "chart.js": "4.6.2",
     "next": "16.4.6",
     "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "recharts": "3.10.1"
+    "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.3",

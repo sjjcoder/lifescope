@@ -8,6 +8,7 @@
 // - 例外條款（WITH）：只接受下方 ALLOWED_EXCEPTIONS 裡「只多給權利」的例外，而且主授權本身也要被允許。
 //   其他例外（例如 Commons-Clause、LicenseRef-* 自訂條款）可能是加限制，一律失敗。
 // - 其他（GPL、AGPL、SSPL、NC、授權不明或沒寫）一律失敗。
+// - 不採用：下方 EXCLUDED_PACKAGES，授權沒問題但不符合開源選用條件的套件，裝了就失敗。
 //
 // 檢查範圍分兩段：
 // 1. 這台電腦上實際安裝的套件（含 @scope 套件與巢狀 node_modules），讀它們自己的 package.json。
@@ -86,6 +87,26 @@ const CONDITIONAL = [
       "（node_modules/next/dist/build/collect-build-traces.js）。若改成自架（next start 或 standalone），要重新評估。",
   },
 ];
+
+// 不採用的套件：授權本身沒問題，但不符合本專案的開源選用條件（維護來源）。
+// 不管是直接相依還是被別的套件帶進來，名稱相符就失敗。
+// 2026-12：圖表從 Recharts 換成 Chart.js（MIT），這條防止之後又被裝回來。
+export const EXCLUDED_PACKAGES = [
+  {
+    label: "recharts*",
+    match: (name) => name === "recharts" || name.startsWith("recharts-"),
+    reason: "不符合本專案的開源選用條件（維護來源），圖表已改用 Chart.js（2026-12）",
+  },
+];
+
+/**
+ * @param {string} name 套件名稱
+ * @returns {string | null} 不採用的理由；可以用就回傳 null
+ */
+export function excludedReason(name) {
+  const rule = EXCLUDED_PACKAGES.find((item) => item.match(name));
+  return rule === undefined ? null : rule.reason;
+}
 
 // ---------------------------------------------------------------------------
 // SPDX 授權運算式：支援 OR、AND、WITH、括號，以及舊式的「+」（或更新版本）。
@@ -405,8 +426,12 @@ function main() {
     const id = `${record.name}@${record.version}`;
     const shownLicense = record.license === "" ? "（沒寫授權）" : record.license;
     let status;
+    const excluded = excludedReason(record.name);
 
-    if (record.license !== "" && isAllowed(record.license)) {
+    if (excluded !== null) {
+      status = "不採用";
+      failures.push(`${id}：${excluded}（${record.source}，${record.lockPath}）`);
+    } else if (record.license !== "" && isAllowed(record.license)) {
       status = "允許";
     } else {
       const rule = record.license === "" ? undefined : CONDITIONAL.find((item) => item.match(record.name));
@@ -474,7 +499,7 @@ function main() {
 
   console.log("");
   if (failures.length > 0) {
-    console.error(`不通過：${failures.length} 個套件的授權不符合政策。`);
+    console.error(`不通過：${failures.length} 個套件的授權不符合政策，或是不採用的套件。`);
     for (const line of failures.sort()) console.error(`- ${line}`);
     console.error("處理方式：換掉這個套件；或確認授權後，把它加進 scripts/check-licenses.mjs 的 CONDITIONAL 並寫明理由。");
     process.exitCode = 1;

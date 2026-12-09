@@ -84,6 +84,9 @@
   --chart-band-inner: rgba(0, 212, 170, 0.42);
   --chart-median: #99F6E4;
   --chart-zero: #FECACA;
+  /* 圖表的橫向格線（Chart.js 畫在 canvas 上，components/charts/ChartCanvas.tsx 經 lib/chartTheme.ts 讀這個值）。
+     曾經用 --border-subtle（不到 1.3:1），格線幾乎看不到，也沒有量過；現在和其他線一樣 ≥ 3:1，畫成細虛線。 */
+  --chart-grid: #64748B;
 
   /* 彩色淡底（上面放同色系的字）：刪除按鈕、提醒框。不要用 Tailwind 的 bg-red-500/20 這類寫法，
      Tailwind 4 的調色盤和這裡量的顏色不同，對比檢查會量錯。 */
@@ -153,6 +156,7 @@
     --chart-band-inner: rgba(11, 97, 88, 0.26);
     --chart-median: #0B6158;
     --chart-zero: #A61B1B;
+    --chart-grid: #7F8EA3;
     --bg-danger-soft: rgba(239, 68, 68, 0.12);
     --bg-danger-soft-hover: rgba(239, 68, 68, 0.18);
     --border-subtle: rgba(15, 23, 42, 0.12);
@@ -205,6 +209,7 @@
   --chart-band-inner: rgba(11, 97, 88, 0.26);
   --chart-median: #0B6158;
   --chart-zero: #A61B1B;
+  --chart-grid: #7F8EA3;
   --bg-danger-soft: rgba(239, 68, 68, 0.12);
   --bg-danger-soft-hover: rgba(239, 68, 68, 0.18);
   --border-subtle: rgba(15, 23, 42, 0.12);
@@ -258,6 +263,7 @@
     --chart-band-inner: rgba(11, 97, 88, 0.26);
     --chart-median: #0B6158;
     --chart-zero: #A61B1B;
+    --chart-grid: #7F8EA3;
     --bg-danger-soft: rgba(239, 68, 68, 0.12);
     --bg-danger-soft-hover: rgba(239, 68, 68, 0.18);
     --border-subtle: rgba(15, 23, 42, 0.12);
@@ -536,30 +542,155 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   animation: pulseGlow 2s ease-in-out infinite;
 }
 
-/* Recharts custom styling */
-.recharts-cartesian-grid-horizontal line,
-.recharts-cartesian-grid-vertical line {
-  stroke: var(--border-subtle) !important;
+/* 圖表（Chart.js 畫在 canvas 上，components/charts/ChartCanvas.tsx）。
+   canvas 上的字與線的顏色由 lib/chartTheme.ts 讀 CSS 變數；這裡是 canvas 旁邊的 HTML：提示框、圖例、事件標記、操作說明。 */
+.chart-frame {
+  position: relative; /* Chart.js 依這個框的大小調整 canvas；提示框、事件標記也以它定位 */
+  width: 100%;
 }
-/* 圖表軸、標籤也是文字：≥ 14px（易讀標準：任何文字含圖表軸 ≥ 14px） */
-.recharts-text {
-  font-size: 14px !important;
+/* 鍵盤可以移到圖上（按 ← → 換年份），焦點框和 chip 一樣是 2px 強調色（卡片上 ≥ 3:1，check-contrast 有量） */
+.chart-canvas:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
-/* 只有座標軸刻度改成灰色。圖上的標籤（Recharts 的 Label 也帶 recharts-text）保留各自設定的顏色：
-   事件標籤畫在資產曲線下方的青綠漸層上，灰色在那裡不到 4.5:1，要用元件指定的 --text-primary。 */
-.recharts-cartesian-axis-tick-value {
-  fill: var(--text-muted) !important;
-}
-/* 圖上的標籤畫在最上層，底下可能是面積色塊或線（例如手機上「0 元：錢用完」會壓到扇形圖的起點）。
-   字外面描一圈卡片底色，不管底下畫了什麼，字和描邊之間的對比都和卡片上一樣。 */
-.recharts-label {
-  paint-order: stroke;
-  stroke: var(--bg-card);
-  stroke-width: 4px;
-  stroke-linejoin: round;
-}
-.recharts-legend-item-text {
+/* 提示框：點一下、手指點、滑過、鍵盤都會出現。字 ≥ 15px（易讀標準），底色與字色是 check-contrast 量過的「圖表提示框」。
+   水平位置跟著那一年，用 translateX 的百分比讓它在左右兩端都不會超出圖框（手機上不會撐出橫向捲軸）。 */
+.chart-tooltip {
+  position: absolute;
+  top: 8px;
+  z-index: 3;
+  pointer-events: none;
+  width: max-content;
+  max-width: min(20rem, 100%);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-tooltip);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-card);
+  color: var(--text-primary);
   font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.chart-tooltip-title {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+.chart-tooltip dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.chart-tooltip dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+/* 人生事件標記：看得到的圓點 14px，按鈕本身 44×44px（易讀標準：可點的東西 ≥ 44px），中心對準那一年的點 */
+.chart-marker {
+  position: absolute;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.chart-marker:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 0;
+}
+.chart-marker-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  border: 2px solid var(--accent-primary);
+}
+/* 事件名稱：字外面描一圈 2px 的實心卡片底色（和 canvas 上參考線標籤的描邊一樣），不管底下畫了什麼，
+   字和描邊的對比都是 check-contrast 量的「實心卡片」；不用整塊底色，底下的線還看得到。 */
+.chart-marker-label {
+  position: absolute;
+  bottom: calc(50% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 10em;
+  padding: 0 0.25rem;
+  color: var(--text-primary);
+  text-shadow:
+    -2px -2px 0 var(--bg-card), 0 -2px 0 var(--bg-card), 2px -2px 0 var(--bg-card),
+    -2px 0 0 var(--bg-card), 2px 0 0 var(--bg-card),
+    -2px 2px 0 var(--bg-card), 0 2px 0 var(--bg-card), 2px 2px 0 var(--bg-card);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chart-marker[data-align="start"] .chart-marker-label {
+  left: 0;
+  transform: none;
+}
+.chart-marker[data-align="end"] .chart-marker-label {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.chart-marker[data-below="true"] .chart-marker-label {
+  bottom: auto;
+  top: calc(50% + 10px);
+}
+/* 圖例：HTML 文字（次要文字色、15px），前面的小線段是那條線的顏色與樣式（實線／虛線），色帶是一塊色塊 */
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 1.25rem;
+  margin-top: 0.75rem;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+.chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.chart-legend-swatch {
+  display: inline-block;
+  flex: none;
+  width: 28px;
+}
+.chart-legend-solid,
+.chart-legend-dashed {
+  height: 0;
+  border-top-width: 3px;
+  border-top-style: solid;
+}
+.chart-legend-dashed {
+  border-top-style: dashed;
+}
+.chart-legend-band {
+  height: 14px;
+  border-width: 1px;
+  border-style: dashed;
+  border-radius: 3px;
+}
+.chart-hint {
+  margin-top: 0.5rem;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  text-align: center;
 }
 
 /* 「用表格看」：圖表的同一份數字（components/charts/ChartOrTable.tsx）。

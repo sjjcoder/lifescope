@@ -2,17 +2,10 @@
 
 import { useId, useState } from "react";
 import ChoiceButtons from "@/components/ChoiceButtons";
+import type { ChartTableData } from "@/lib/chartData";
 
-/** 圖表的同一份數字，改用表格呈現（每一列是一年） */
-export interface ChartTableData {
-  /** 表格標題：說清楚這是哪張圖的數字 */
-  caption: string;
-  /** 第一欄（每一列的標題）的欄名，例如「年」 */
-  rowHeader: string;
-  /** 其他欄的欄名 */
-  columns: string[];
-  rows: { label: string; cells: string[] }[];
-}
+// 表格的資料型別與列名都在 lib/chartData.ts：圖、提示框、表格用同一個 model 算，不在這裡另外算。
+export type { ChartTableData } from "@/lib/chartData";
 
 const VIEW_OPTIONS = [
   { value: "chart", label: "用圖看" },
@@ -69,9 +62,4 @@ export default function ChartOrTable({ table, children }: { table: ChartTableDat
       )}
     </div>
   );
-}
-
-/** 列名：第 0 年就是現在 */
-export function yearRowLabel(year: number): string {
-  return year === 0 ? "現在（第 0 年）" : `第 ${year} 年`;
 }

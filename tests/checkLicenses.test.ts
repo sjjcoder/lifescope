@@ -1,11 +1,15 @@
 // scripts/check-licenses.mjs 的授權判斷測試。執行：npm test
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { IMAGE_IMPORT, findImageImports, isAllowed, licenseOf } from "../scripts/check-licenses.mjs";
+import { IMAGE_IMPORT, excludedReason, findImageImports, isAllowed, licenseOf } from "../scripts/check-licenses.mjs";
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "check-licenses.mjs");
 
 describe("license policy", () => {
   test("plain allowed licenses pass, case-insensitively", () => {
@@ -121,6 +125,37 @@ describe("license policy", () => {
         writeFileSync(join(root, path), content);
       }
       assert.deepEqual(findImageImports(root), ["app/coverage/page.tsx", "components/build/Logo.tsx", "lib/out/helper.ts"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+// 圖表從 Recharts 換成 Chart.js（2026-12）：Recharts 的 MIT 授權沒問題，但不符合本專案的開源選用條件，不能再被裝回來。
+describe("excluded packages", () => {
+  test("recharts and its helper packages are excluded whatever their license", () => {
+    for (const name of ["recharts", "recharts-scale"]) assert.ok(excludedReason(name), name);
+    for (const name of ["chart.js", "@kurkle/color", "react", "my-recharts", "recharts2"]) assert.equal(excludedReason(name), null, name);
+  });
+
+  test("the check fails when the lockfile still has recharts, even if it is not installed here", () => {
+    const root = mkdtempSync(join(tmpdir(), "lifescope-license-excluded-"));
+    try {
+      mkdirSync(join(root, "scripts"));
+      mkdirSync(join(root, "node_modules"));
+      copyFileSync(SCRIPT, join(root, "scripts", "check-licenses.mjs"));
+      const lock = (packages: Record<string, unknown>) =>
+        writeFileSync(join(root, "package-lock.json"), JSON.stringify({ lockfileVersion: 3, packages: { "": { name: "x" }, ...packages } }));
+      const run = () => spawnSync(process.execPath, [join(root, "scripts", "check-licenses.mjs")], { encoding: "utf8" });
+
+      lock({ "node_modules/chart.js": { version: "4.6.2", license: "MIT" } });
+      const ok = run();
+      assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+
+      lock({ "node_modules/chart.js": { version: "4.6.2", license: "MIT" }, "node_modules/recharts": { version: "3.10.1", license: "MIT" } });
+      const bad = run();
+      assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+      assert.match(bad.stderr, /recharts@3\.10\.1：不符合本專案的開源選用條件/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
