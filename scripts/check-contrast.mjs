@@ -275,8 +275,15 @@ export const SPECIAL_PAIRS = [
   ),
 ];
 
-// 資產成長曲線的「帳面淨資產」面積：--accent-primary 由上往下 30% → 0% 的漸層，其他線會被它蓋過去，以最濃的 30% 計
-const UNDER_ASSET_AREA = [...GLASS_ON_PAGE, { color: "--accent-primary", alpha: 0.3 }];
+/**
+ * 資產成長曲線兩塊漸層面積最濃處的透明度，必須和 lib/chartTheme.ts 的 CHART_AREA_ALPHA 一樣（tests/contrast.test.ts 比對）。
+ * 這支腳本只用 Node 內建模組、不載入 .ts，所以抄一份在這裡。
+ */
+export const CHART_AREA_ALPHA = { assets: 0.25, invested: 0.1 };
+// 資產成長曲線的「帳面淨資產」面積：--accent-primary 由上往下淡到 0 的漸層。所有線都畫在面積上面（Chart.js 先畫填色），以最濃處計
+const UNDER_ASSET_AREA = [...GLASS_ON_PAGE, { color: "--accent-primary", alpha: CHART_AREA_ALPHA.assets }];
+// 「投入本金」面積（--text-secondary 漸層）也在底下：兩塊面積重疊的地方。曾經兩塊是 30% + 20%，深色主題的線在這裡只剩 2.5:1
+const UNDER_BOTH_AREAS = [...GLASS_ON_PAGE, { color: "--text-secondary", alpha: CHART_AREA_ALPHA.invested }, { color: "--accent-primary", alpha: CHART_AREA_ALPHA.assets }];
 // 扇形圖：外圈色帶、再疊內圈色帶（中位線一定落在內圈裡）
 const FAN_OUTER = [...GLASS_ON_PAGE, "--chart-band-outer"];
 const FAN_BOTH = [...FAN_OUTER, "--chart-band-inner"];
@@ -320,7 +327,10 @@ const TRACK_SURFACES = [
   ...INFOBOX_TINTS.map((tint) => ({ name: `說明框（${tint} 3% 淡底）`, layers: [...GLASS_ON_PAGE, { color: tint, alpha: 0.03 }] })),
 ];
 
-/** 圖表的線條與參考線、開關、選中的框與焦點框、次要按鈕外框、滑桿軌道（圖形，≥ 3:1）：線條本身都不加透明度，底下疊的是它實際畫在上面的東西 */
+/**
+ * 圖表的線條、參考線與格線、開關、選中的框與焦點框、次要按鈕外框、滑桿軌道（圖形，≥ 3:1）：線條本身都不加透明度，底下疊的是它實際畫在上面的東西。
+ * 圖表（Chart.js）每一個 kind 為 line 的顏色（lib/chartTheme.ts 的 CHART_COLORS）都要出現在這裡，tests/contrast.test.ts 會比對。
+ */
 export const GRAPHIC_PAIRS = [
   { where: "圖表線：帳面淨資產、租屋、要達成目標的步調（卡片上）", fg: "--accent-primary", layers: GLASS_ON_PAGE },
   { where: "圖表線：投資帳戶總市值、買房、目標線、扇形外圈邊線（卡片上）", fg: "--accent-secondary", layers: GLASS_ON_PAGE },
@@ -330,6 +340,15 @@ export const GRAPHIC_PAIRS = [
   { where: "圖表線：投資帳戶總市值（帳面淨資產漸層上）", fg: "--accent-secondary", layers: UNDER_ASSET_AREA },
   { where: "圖表線：換算成今天的購買力（帳面淨資產漸層上）", fg: "--chart-amber", layers: UNDER_ASSET_AREA },
   { where: "圖表線：投入本金（帳面淨資產漸層上）", fg: "--text-secondary", layers: UNDER_ASSET_AREA },
+  { where: "圖表線：投資帳戶總市值（兩塊漸層重疊處）", fg: "--accent-secondary", layers: UNDER_BOTH_AREAS },
+  { where: "圖表線：換算成今天的購買力（兩塊漸層重疊處）", fg: "--chart-amber", layers: UNDER_BOTH_AREAS },
+  { where: "圖表線：投入本金（兩塊漸層重疊處）", fg: "--text-secondary", layers: UNDER_BOTH_AREAS },
+  // 格線（Chart.js 的橫向虛線）：曾經用 --border-subtle，不到 1.3:1 也沒量過
+  { where: "圖表格線（卡片上）", fg: "--chart-grid", layers: GLASS_ON_PAGE },
+  { where: "圖表格線（區塊底上的卡片）", fg: "--chart-grid", layers: ["--bg-secondary", "--bg-glass"] },
+  // 人生事件標記：圓點是實心卡片底色、外圈 2px 強調色；外圈對圓點的底要分得出來
+  { where: "人生事件標記的外圈（圓點的實心底上）", fg: "--accent-primary", layers: ["--bg-card"] },
+  { where: "圖表的鍵盤焦點框（卡片上）", fg: "--accent-primary", layers: GLASS_ON_PAGE },
   { where: "扇形圖外圈邊線（外圈色帶上）", fg: "--accent-secondary", layers: FAN_OUTER },
   // 扇形圖的中位線與內圈邊線都用 --chart-median：內圈邊線一側是外圈色帶、另一側是兩層色帶，兩邊都要過
   { where: "扇形圖中位線、內圈邊線（兩層色帶上）", fg: "--chart-median", layers: FAN_BOTH },

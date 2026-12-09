@@ -8,7 +8,8 @@ import {
   calculateRequiredYears,
   projectGoalFutureValue,
 } from "@/lib/calculator";
-import GoalComparisonChart, { GoalTrajectoryPoint } from "@/components/charts/GoalComparisonChart";
+import GoalComparisonChart from "@/components/charts/GoalComparisonChart";
+import type { GoalTrajectoryPoint } from "@/lib/chartData";
 import { SectionHeader, SliderInput, InfoBox, formatNumber } from "./SimulatorInputs";
 import { SHARED_SETTINGS_LABEL, TAB_LABELS } from "@/lib/labels";
 

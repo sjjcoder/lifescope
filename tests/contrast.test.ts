@@ -5,7 +5,9 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { CHART_AREA_ALPHA, CHART_COLORS, type ChartColorKey } from "../lib/chartTheme.ts";
 import {
+  CHART_AREA_ALPHA as MEASURED_AREA_ALPHA,
   CSS_PATH,
   GRAPHIC_PAIRS,
   TEXT_TOKENS,
@@ -133,6 +135,48 @@ describe("control outlines and slider tracks are measured", () => {
   test("selected and unselected chips share the same 2px focus outline", () => {
     assert.match(declarationsOf(css, ".chip-size:focus-visible").outline ?? "", /^2px solid var\(--accent-primary\)$/);
     assert.match(declarationsOf(css, ".chip-button:focus-visible").outline ?? "", /^2px solid var\(--accent-primary\)$/);
+  });
+});
+
+// 圖表畫在 canvas 上：顏色不經過元件的 style／fill，上面的原始碼掃描看不到，所以每一個顏色都要經過 lib/chartTheme.ts 的 CHART_COLORS，
+// 並在這裡確認它量過。曾經的問題（審查第 7 條第 6 點）：圖表文字的顏色散在各元件裡，格線用的 --border-subtle 從來沒量過。
+describe("chart colors drawn on the canvas are measured", () => {
+  const { rows } = computeContrast(css);
+  const themes = parseThemes(css);
+  const entries = Object.entries(CHART_COLORS) as Array<[ChartColorKey, (typeof CHART_COLORS)[ChartColorKey]]>;
+
+  test("canvas text colors are checked text colors (≥ 4.5:1 on every common surface, the card and the label halo included)", () => {
+    for (const [key, spec] of entries.filter(([, s]) => s.kind === "text")) {
+      assert.ok(TEXT_TOKENS.includes(spec.cssVar), `${key} 用的 ${spec.cssVar} 不在 TEXT_TOKENS`);
+    }
+  });
+
+  test("canvas lines and grid lines are in GRAPHIC_PAIRS and pass 3:1 in both themes", () => {
+    for (const [key, spec] of entries.filter(([, s]) => s.kind === "line")) {
+      const measured = rows.filter((r) => r.kind === "graphic" && r.fg === spec.cssVar);
+      assert.ok(measured.length > 0, `${key} 用的 ${spec.cssVar} 沒有列進 GRAPHIC_PAIRS`);
+      for (const r of measured) assert.ok(r.pass, `${r.where}：深色 ${r.dark.toFixed(2)}、淺色 ${r.light.toFixed(2)}`);
+    }
+    assert.ok(GRAPHIC_PAIRS.some((p) => p.fg === "--chart-grid"), "格線要量");
+  });
+
+  test("areas and halos are colors both themes define", () => {
+    for (const [key, spec] of entries.filter(([, s]) => s.kind === "fill")) {
+      assert.ok(spec.cssVar in themes.dark && spec.cssVar in themes.lightMedia, `${key}：${spec.cssVar}`);
+    }
+  });
+
+  test("the gradient strengths measured by check-contrast are the ones the chart draws", () => {
+    assert.deepEqual({ ...MEASURED_AREA_ALPHA }, { ...CHART_AREA_ALPHA });
+  });
+
+  test("chart components take canvas colors only from lib/chartTheme.ts", () => {
+    const dir = join(ROOT, "components", "charts");
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".tsx"))) {
+      const source = readFileSync(join(dir, name), "utf8").replace(/\/\/.*$/gm, "");
+      assert.doesNotMatch(source, /#[0-9a-f]{3,8}\b|\brgba?\(/i, `${name} 寫死了顏色`);
+      assert.doesNotMatch(source, /getPropertyValue|getComputedStyle/, `${name} 自己讀 CSS 變數，要改用 readChartColors()`);
+    }
   });
 });
 
