@@ -548,13 +548,21 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   position: relative; /* Chart.js 依這個框的大小調整 canvas；提示框、事件標記也以它定位 */
   width: 100%;
 }
-/* 鍵盤可以移到圖上（按 ← → 換年份），焦點框和 chip 一樣是 2px 強調色（卡片上 ≥ 3:1，check-contrast 有量） */
-.chart-canvas:focus-visible {
+/* 選年份的框（role="slider"，canvas 的上一層）：Chart.js 依 canvas 的上一層決定大小，所以撐滿圖框。
+   鍵盤可以移到圖上（按 ← → 換年份），焦點框和 chip 一樣是 2px 強調色（卡片上 ≥ 3:1，check-contrast 有量） */
+.chart-slider {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.chart-slider:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
   border-radius: 4px;
 }
-/* 提示框：點一下、手指點、滑過、鍵盤都會出現。字 ≥ 15px（易讀標準），底色與字色是 check-contrast 量過的「圖表提示框」。
+/* 提示框：點一下、手指點、滑過、鍵盤都會出現。底色與字色是 check-contrast 量過的「圖表提示框」。
+   提示框裡是每一年的金額，是這張圖的主要內容，字和內文一樣大（易讀標準：手機 ≥ 17px、其他 ≥ 18px）。
+   曾經的問題：換掉 Recharts 時寫成 15px（說明、註腳的字級），舊版提示框沿用內文字級，長輩最常看的數字反而變小了。
    水平位置跟著那一年，用 translateX 的百分比讓它在左右兩端都不會超出圖框（手機上不會撐出橫向捲軸）。 */
 .chart-tooltip {
   position: absolute;
@@ -562,7 +570,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   z-index: 3;
   pointer-events: none;
   width: max-content;
-  max-width: min(20rem, 100%);
+  max-width: min(22rem, 100%);
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
@@ -570,11 +578,11 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   backdrop-filter: blur(8px);
   box-shadow: var(--shadow-card);
   color: var(--text-primary);
-  font-size: 0.9375rem;
+  font-size: var(--fs-body);
   line-height: 1.5;
 }
 .chart-tooltip-title {
-  font-size: 1rem;
+  font-size: 1.125rem;
   font-weight: 600;
   margin-bottom: 0.25rem;
 }

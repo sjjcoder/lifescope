@@ -4,6 +4,18 @@
 // 瀏覽器會自動把值對齊過去。螢幕閱讀器唸的 aria-valuetext 要和滑桿真正的位置一致，所以用這裡算出同一個值。
 // 純函式、只用可抹除的 TypeScript 語法：tests/slider.test.ts 直接用 `node --test` 驗證。
 
+import { MAX_MONEY_INPUT } from "./money.ts";
+
+/**
+ * 值超過滑桿目前的上限時，滑桿要放大到多少：值的 1.5 倍，但值最多算到 MAX_MONEY_INPUT（上限最多 1,500 兆）。
+ * 曾經的問題：只有輸入框夾了上限，載入劇本、其他頁籤帶進來的值沒有；1.5e308 × 1.5 變成 Infinity，滑桿上限跟著壞掉。
+ * 輸入框、＋ 按鈕、外部帶進來的值都走這裡，不管值從哪裡來，上限都是有限數。
+ */
+export function expandedSliderMax(value: number): number {
+  const capped = Number.isFinite(value) ? Math.min(value, MAX_MONEY_INPUT) : MAX_MONEY_INPUT;
+  return Math.ceil(capped * 1.5);
+}
+
 /** step 的小數位數（0.1 → 1），用來消掉 0.1 + 0.2 這類浮點誤差 */
 function decimalsOf(n: number): number {
   const text = String(n);

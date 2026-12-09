@@ -476,15 +476,21 @@ function SimulatorContent() {
     // missing：劇本已經不在（例如別的分頁刪掉了），不用提示
   };
 
+  // 按圖上的事件標記：捲到那個事件的設定，焦點也移過去。
+  // 曾經的問題：只捲動、沒有移焦點。手機上事件設定在圖的上方，按 Enter 後畫面捲走，焦點還留在已經看不到的標記上，
+  // 下一次按 Tab 往圖的後面走；螢幕閱讀器按下去也聽不到任何回饋。
+  // 焦點移到整個事件框（BasicTab 的 role="group"、tabIndex=-1，會唸出「人生事件 1：買車」），不移到輸入框：手機上不會跳出鍵盤。
+  // JS 的 smooth 捲動不受 globals.css 的「減少動態效果」規則影響，所以這裡自己看設定。
   const handleEventClick = useCallback((year: number, index: number) => {
     const element = document.getElementById(`life-event-${year}-${index}`);
-    if (element) {
-      element.scrollIntoView({ behavior: "smooth", block: "center" });
-      element.classList.add("highlight-blink");
-      setTimeout(() => {
-        element.classList.remove("highlight-blink");
-      }, 3000);
-    }
+    if (!element) return;
+    element.focus({ preventScroll: true });
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    element.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+    element.classList.add("highlight-blink");
+    setTimeout(() => {
+      element.classList.remove("highlight-blink");
+    }, 3000);
   }, []);
 
 

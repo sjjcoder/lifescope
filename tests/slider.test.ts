@@ -2,7 +2,25 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { snapToRange } from "../lib/slider.ts";
+import { MAX_MONEY_INPUT } from "../lib/money.ts";
+import { expandedSliderMax, snapToRange } from "../lib/slider.ts";
+
+// 曾經的問題：只有輸入框夾了金額上限；載入劇本帶進來的 1.5e308 讓滑桿上限 Math.ceil(v × 1.5) 變成 Infinity。
+describe("expandedSliderMax (how far the slider grows when a value is above its max)", () => {
+  test("ordinary values grow the slider to 1.5 times the value", () => {
+    assert.equal(expandedSliderMax(2_000_000), 3_000_000);
+    assert.equal(expandedSliderMax(101), 152);
+  });
+
+  test("huge or infinite values never make the slider max Infinity", () => {
+    for (const value of [1.5e308, Number.MAX_VALUE, 3e16, Number.POSITIVE_INFINITY, Number.NaN]) {
+      const max = expandedSliderMax(value);
+      assert.ok(Number.isFinite(max), String(value));
+      assert.equal(max, MAX_MONEY_INPUT * 1.5, String(value));
+    }
+    assert.equal(expandedSliderMax(MAX_MONEY_INPUT), MAX_MONEY_INPUT * 1.5);
+  });
+});
 
 describe("snapToRange (where a native range input actually sits)", () => {
   test("values on the grid stay as they are", () => {

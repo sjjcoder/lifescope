@@ -42,7 +42,8 @@
 * **Framework**: React 19 + Next.js 16 (App Router)
 * **Styling**: Tailwind CSS + 原生 CSS Variables (Design Tokens)
 * **Themes**: 深色、淺色兩套顏色（`app/globals.css`），預設跟著作業系統，導覽列可切換「淺色／深色／跟隨系統」；每一組文字與底色都 ≥ 4.5:1，開關（開、關兩種狀態）、選中的按鈕與分頁邊框、焦點框、次要按鈕外框、滑桿軌道都 ≥ 3:1（`npm run check:contrast` 印出完整對照表）
-* **Visualization**: Chart.js 4（MIT；只註冊用到的元件，不用 react-chartjs-2 之類的包裝套件）。圖、提示框、「用表格看」的表格都從 `lib/chartData.ts` 的同一個 model 算出來；canvas 的顏色由 `lib/chartTheme.ts` 讀 CSS 變數，切換淺色／深色、作業系統換主題、列印時都會重畫，每一個顏色都在 `npm run check:contrast` 量過（字 ≥ 4.5:1，線條與格線 ≥ 3:1）。提示框點一下、手指點、滑鼠滑過或鍵盤 ← → 都會出現；每張圖上方都有「用表格看」按鈕，可以改看同一份數字的表格（金額單位：萬）。2026-12 從 Recharts 換過來（Recharts 不符合本專案的開源選用條件），`npm run check:licenses` 會擋它再被裝回來
+* **Visualization**: Chart.js 4（MIT；只註冊用到的元件，不用 react-chartjs-2 之類的包裝套件）。圖、提示框、「用表格看」的表格都從 `lib/chartData.ts` 的同一個 model 算出來；canvas 的顏色由 `lib/chartTheme.ts` 讀 CSS 變數，切換淺色／深色、作業系統換主題、列印時都會重畫，每一個顏色都在 `npm run check:contrast` 量過（字 ≥ 4.5:1，線條與格線 ≥ 3:1）。提示框點一下、手指點、滑鼠滑過或鍵盤 ← → 都會出現；每張圖上方都有「用表格看」按鈕，可以改看同一份數字的表格（金額單位：萬）。2026-12 從 Recharts 換過來（Recharts 不符合本專案的開源選用條件），`npm run check:licenses` 會擋它（以及同一批維護者的 `@recharts/*`）再被裝回來
+* **Third-party Notices**: 正式建置會拿掉套件註解裡的著作權聲明，所以網站用到的開源套件（Chart.js、React、Next.js…）的授權全文集中在 `public/third-party-notices.txt`，頁尾「第三方套件授權」連過去。升版本或加套件後執行 `npm run notices` 重新產生；`npm run check:licenses` 會檢查有沒有漏
 * **Money Readout**: 每個金額輸入框下方即時顯示白話讀數（例如「= 1,250 萬元」）；螢幕閱讀器在聚焦數字框時唸出讀數，按 −／+ 時唸出欄位名稱和新的數字
 * **State Management**: React Hooks (useState, useMemo, useCallback) + Client-side LocalStorage Persistence
 * **Hosting**: Vercel（只提供靜態頁面與程式檔，沒有伺服器端運算）

@@ -9,6 +9,7 @@
 //   其他例外（例如 Commons-Clause、LicenseRef-* 自訂條款）可能是加限制，一律失敗。
 // - 其他（GPL、AGPL、SSPL、NC、授權不明或沒寫）一律失敗。
 // - 不採用：下方 EXCLUDED_PACKAGES，授權沒問題但不符合開源選用條件的套件，裝了就失敗。
+// - 授權聲明：public/third-party-notices.txt 要列出每一個正式相依的「名稱@版本」（見下方 noticePackages），少了就失敗。
 //
 // 檢查範圍分兩段：
 // 1. 這台電腦上實際安裝的套件（含 @scope 套件與巢狀 node_modules），讀它們自己的 package.json。
@@ -91,10 +92,12 @@ const CONDITIONAL = [
 // 不採用的套件：授權本身沒問題，但不符合本專案的開源選用條件（維護來源）。
 // 不管是直接相依還是被別的套件帶進來，名稱相符就失敗。
 // 2026-12：圖表從 Recharts 換成 Chart.js（MIT），這條防止之後又被裝回來。
+// 排除的理由是維護來源，不是套件名稱，所以同一批維護者的 @recharts/ 套件也算（例如 @recharts/devtools，
+// 2026-12 查 npm：維護者和 recharts 完全相同；它把 recharts 列為選用的 peer 相依，單獨裝它不會把 recharts 帶進 lockfile）。
 export const EXCLUDED_PACKAGES = [
   {
-    label: "recharts*",
-    match: (name) => name === "recharts" || name.startsWith("recharts-"),
+    label: "recharts*、@recharts/*",
+    match: (name) => name === "recharts" || name.startsWith("recharts-") || name.startsWith("@recharts/"),
     reason: "不符合本專案的開源選用條件（維護來源），圖表已改用 Chart.js（2026-12）",
   },
 ];
@@ -106,6 +109,56 @@ export const EXCLUDED_PACKAGES = [
 export function excludedReason(name) {
   const rule = EXCLUDED_PACKAGES.find((item) => item.match(name));
   return rule === undefined ? null : rule.reason;
+}
+
+// ---------------------------------------------------------------------------
+// 第三方授權聲明（public/third-party-notices.txt，頁尾「第三方套件授權」連過去）。
+// MIT、BSD、Apache 這類授權都要求散布時附上著作權聲明與授權條文。網站每次都把這些套件的程式送給訪客，
+// 但正式建置會把套件註解裡的聲明拿掉（2026-12 查 .next/static/chunks：Chart.js、@kurkle/color 開頭的
+// /*! … Released under the MIT License */ 都不見了，React、Next 也一樣），所以把授權全文集中在這個檔案。
+// 檔案由 scripts/generate-notices.mjs 產生（npm run notices）；這裡檢查它有沒有漏掉或留著舊版本，
+// 之後升版本、加套件忘了重新產生，檢查就會失敗。
+
+export const NOTICES_FILE = "public/third-party-notices.txt";
+
+/**
+ * 聲明要列的套件：lockfile 裡正式環境一定會裝的套件（不是 dev、不是 optional、不是 devOptional），同名同版本只列一次。
+ * 選用的相依（next 的各平台 SWC 編譯器、sharp 與 libvips）只在建置或圖片最佳化時用，不會送到訪客的瀏覽器
+ * （sharp 的條件見上面的 CONDITIONAL），不列。只看 lockfile，所以 Windows 和 CI（Linux）算出來一樣。
+ * @param {Record<string, any> | null | undefined} lockPackages package-lock.json 的 packages 欄位
+ * @returns {{ name: string, version: string, license: string, lockPath: string }[]}
+ */
+export function noticePackages(lockPackages) {
+  const byId = new Map();
+  for (const [lockPath, entry] of Object.entries(lockPackages ?? {})) {
+    if (lockPath === "" || !lockPath.includes("node_modules/")) continue;
+    if (!entry || entry.link === true || entry.dev === true || entry.optional === true || entry.devOptional === true) continue;
+    const name = typeof entry.name === "string" ? entry.name : nameFromLockPath(lockPath);
+    const version = typeof entry.version === "string" ? entry.version : "?";
+    const id = `${name}@${version}`;
+    if (!byId.has(id)) byId.set(id, { name, version, license: licenseOf(entry), lockPath });
+  }
+  return [...byId.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.version < b.version ? -1 : 1));
+}
+
+/** 聲明檔裡每個套件開頭的那一行：「套件：chart.js@4.6.2」 */
+export function noticeHeading(pkg) {
+  return `套件：${pkg.name}@${pkg.version}`;
+}
+
+/**
+ * 比對聲明檔與應該列的套件。
+ * @param {string} text 聲明檔內容
+ * @param {{ name: string, version: string }[]} packages noticePackages() 的結果
+ * @returns {{ missing: string[], extra: string[] }} missing：沒列到的「名稱@版本」；extra：檔案裡有、但已經不用的
+ */
+export function noticesProblems(text, packages) {
+  const listed = new Set([...text.matchAll(/^套件：(\S+)/gm)].map((m) => m[1]));
+  const expected = new Set(packages.map((pkg) => `${pkg.name}@${pkg.version}`));
+  return {
+    missing: [...expected].filter((id) => !listed.has(id)).sort(),
+    extra: [...listed].filter((id) => !expected.has(id)).sort(),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -497,6 +550,19 @@ function main() {
     console.log(`提醒：這些有條件允許的項目目前沒有用到，可考慮從清單移除：${unusedRules.map((rule) => rule.label).join("、")}`);
   }
 
+  // ---- 第三方授權聲明 ----
+  const noticeFailures = [];
+  const expectedNotices = noticePackages(lockPackages);
+  const noticesPath = join(ROOT, NOTICES_FILE);
+  // 讀不到 lockfile 時上面已經警告過，沒有清單可以比對
+  if (lockPackages !== null && !existsSync(noticesPath)) {
+    noticeFailures.push(`找不到 ${NOTICES_FILE}`);
+  } else if (lockPackages !== null) {
+    const { missing, extra } = noticesProblems(readFileSync(noticesPath, "utf8"), expectedNotices);
+    if (missing.length > 0) noticeFailures.push(`${NOTICES_FILE} 沒有列到：${missing.join("、")}`);
+    if (extra.length > 0) noticeFailures.push(`${NOTICES_FILE} 列了已經不用的：${extra.join("、")}`);
+  }
+
   console.log("");
   if (failures.length > 0) {
     console.error(`不通過：${failures.length} 個套件的授權不符合政策，或是不採用的套件。`);
@@ -505,6 +571,14 @@ function main() {
     process.exitCode = 1;
   } else {
     console.log("通過：所有套件的授權都符合政策。");
+  }
+  if (noticeFailures.length > 0) {
+    console.error("不通過：第三方授權聲明和 package-lock.json 對不上。");
+    for (const line of noticeFailures) console.error(`- ${line}`);
+    console.error("處理方式：執行 npm run notices 重新產生，再一起 commit。");
+    process.exitCode = 1;
+  } else if (lockPackages !== null) {
+    console.log(`通過：${NOTICES_FILE} 列出了全部 ${expectedNotices.length} 個正式相依的授權。`);
   }
 }
 

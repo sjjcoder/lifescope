@@ -171,6 +171,32 @@ describe("scenario save messages", () => {
   });
 });
 
+// 曾經的問題：按圖上的事件標記只把畫面捲到事件設定，焦點還留在已經捲出畫面的標記上（WCAG 2.4.7、2.4.11），
+// 下一次按 Tab 往圖的後面走；螢幕閱讀器按下去也聽不到任何回饋。smooth 捲動也不管「減少動態效果」的設定。
+describe("jumping from a chart marker to the event settings", () => {
+  test("focus moves to the event (without scrolling twice), and smooth scrolling respects reduced motion", () => {
+    const page = read("app/simulator/page.tsx");
+    const start = page.indexOf("const handleEventClick");
+    assert.ok(start >= 0);
+    const body = page.slice(start, page.indexOf("}, []);", start));
+    assert.match(body, /element\.focus\(\{ preventScroll: true \}\)/);
+    assert.ok(body.indexOf(".focus(") < body.indexOf(".scrollIntoView("), "先移焦點、再捲動");
+    assert.match(body, /matchMedia\("\(prefers-reduced-motion: reduce\)"\)/);
+    assert.match(body, /behavior: reduceMotion \? "auto" : "smooth"/);
+  });
+
+  test("the event box can take focus from script only, and says which event it is", () => {
+    const source = read("components/simulator/BasicTab.tsx");
+    const start = source.indexOf("id={`life-event-${ev.year}-${i}`}");
+    assert.ok(start >= 0);
+    const tag = source.slice(start, source.indexOf(">", start));
+    assert.match(tag, /tabIndex=\{-1\}/, "按 Tab 不會多停一站");
+    assert.match(tag, /role="group"/);
+    assert.match(tag, /aria-label=\{`人生事件 \$\{i \+ 1\}：/);
+    assert.match(tag, /focus-visible:ring-2 focus-visible:ring-\[var\(--accent-primary\)\]/, "用鍵盤跳過來時看得到焦點（量過對比的強調色）");
+  });
+});
+
 describe("money inputs have an upper limit", () => {
   // 曾經的問題：滑桿旁的數字框和人生事件金額沒有上限，打 1.5e308 時滑桿上限變成 Infinity、讀數露出科學記號
   test("the number box next to each slider is capped at MAX_MONEY_INPUT", () => {
@@ -180,6 +206,15 @@ describe("money inputs have an upper limit", () => {
     const input = block.slice(block.indexOf("<FormattedNumberInput"), block.indexOf("/>", block.indexOf("<FormattedNumberInput")));
     assert.match(input, /\bmax=\{MAX_MONEY_INPUT\}/);
     assert.match(block, /Math\.min\(MAX_MONEY_INPUT, roundToDecimals\(localValue \+ step/, "＋ 按鈕也不能超過上限");
+  });
+
+  // 曾經的問題：外部帶進來的值（載入以前存的劇本）沒有經過輸入框的上限，Math.ceil(value × 1.5) 讓滑桿上限變成 Infinity
+  test("every place that grows the slider goes through expandedSliderMax", () => {
+    const source = read("components/simulator/SimulatorInputs.tsx");
+    const start = source.indexOf("export function SliderInput");
+    const block = source.slice(start, source.indexOf("export function", start + 10)).replace(/\/\/.*$/gm, "");
+    assert.doesNotMatch(block, /Math\.ceil\(/, "不要自己算 Math.ceil(v × 1.5)");
+    assert.equal(block.match(/setCurrentMax\(expandedSliderMax\(/g)?.length, 3, "外部的值、＋ 按鈕、輸入框三處");
   });
 
   test("life event amounts are clamped", () => {

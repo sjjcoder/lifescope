@@ -1,6 +1,7 @@
 import type { BasicParams, CustomEvent, HousingParams, LifeStage, MCParams } from "./calculator.ts";
 import { FAMILY_MULTIPLIERS } from "./calculator.ts";
 import { DEFAULT_BASIC_PARAMS, DEFAULT_HOUSING_PARAMS } from "./defaults.ts";
+import { clampMoneyInput } from "./money.ts";
 
 // localStorage 劇本管理
 export interface Scenario {
@@ -198,9 +199,42 @@ export function canSaveMore(): boolean {
 // 2026-04-21 以前存的劇本沒有 salaryGrowthRate（params 只有 7 個欄位），載入後「年調薪幅度」輸入框拿到 undefined，
 // formatNumber 呼叫 undefined.toFixed 讓整個試算頁崩潰（跳到 app/simulator/error.tsx）。
 // 存檔裡的 NaN 也會被 JSON.stringify 存成 null。所以載入時從預設值出發，只採用型別對、而且是有限數字的欄位。
+//
+// 曾經的問題（上面修法帶進來的）：缺 salaryGrowthRate 的舊劇本被補成畫面預設的 3%。可是那些劇本存檔時沒有調薪，
+// 試算引擎對缺值也是當成 0（calculateProjection 的 salaryGrowthRate = 0）。以現有 50 萬、月投資 1.5 萬、30 年為例，
+// 載入後期末資產多了約 30%、財務自由早 3 年，畫面上卻沒有任何提示。
+// 所以分兩種情況：欄位「沒有存」用存檔當時的意思（LEGACY_MISSING_BASIC）；欄位「有存、但壞掉」（null、字串、Infinity）
+// 那時本來就算不出數字，才改用畫面預設值。
+//
+// 另一個問題：金額上限（lib/money.ts 的 MAX_MONEY_INPUT）只夾住輸入框，載入劇本沒有夾。上限加上以前存的劇本、
+// 或手改過的 localStorage，可以帶進 1.5e308 這種金額，滑桿放大後的上限變成 Infinity。所以金額欄位載入時也夾住。
+
+/**
+ * 舊劇本「沒有這個欄位」時用的值：存檔當時試算引擎就是這樣算的，不能拿畫面預設值補，否則數字會悄悄變掉。
+ * - salaryGrowthRate：2026-04-21（9c82a19）才加上。以前的劇本是用「不調薪」算的，引擎對缺值也是 0；畫面預設是 3%。
+ * 其他後來才加的欄位（借款、摩擦成本、保險、理專、人生事件開關）不用列：借款本金、理專開關、人生事件開關
+ * 缺的時候畫面預設和引擎一樣是「沒有／關閉」，其他欄位只在它們開啟時才生效，算出來的數字一樣
+ * （tests/scenarios.test.ts 用 calculateProjection 比對各時期的劇本）。
+ */
+const LEGACY_MISSING_BASIC: Readonly<Partial<Record<keyof BasicParams, unknown>>> = Object.freeze({ salaryGrowthRate: 0 });
+
+/** 金額欄位（元）：載入時夾在 ±MAX_MONEY_INPUT，和輸入框的上限一樣 */
+const BASIC_MONEY_FIELDS = [
+  "currentAssets",
+  "monthlyIncome",
+  "monthlyExpense",
+  "monthlyInvestment",
+  "leverageAmount",
+  "insurancePremium",
+] as const satisfies ReadonlyArray<keyof BasicParams>;
+const HOUSING_MONEY_FIELDS = ["initialCapital", "housePrice", "monthlyRent"] as const satisfies ReadonlyArray<keyof HousingParams>;
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function hasOwn(object: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(object, key);
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -215,14 +249,28 @@ function isSameKind(fallback: unknown, value: unknown): boolean {
   return false;
 }
 
-/** 以 base 為底，saved 裡型別相符的欄位蓋上去；base 沒有的欄位不收。回傳全新的物件。 */
-function pickKnownFields<T extends object>(base: T, saved: unknown): T {
+/**
+ * 以 base 為底，saved 裡型別相符的欄位蓋上去；base 沒有的欄位不收。回傳全新的物件。
+ * saved 完全沒有某個欄位、而 missing 有列這個欄位時，用 missing 的值（舊劇本存檔當時的意思），不用 base。
+ */
+function pickKnownFields<T extends object>(base: T, saved: unknown, missing: Readonly<Record<string, unknown>> = {}): T {
   const src = asRecord(saved);
   const out = { ...base } as Record<string, unknown>;
   for (const [key, fallback] of Object.entries(base)) {
     if (isSameKind(fallback, src[key])) out[key] = src[key];
+    else if (!hasOwn(src, key) && hasOwn(missing, key)) out[key] = missing[key];
   }
   return out as unknown as T;
+}
+
+/** 金額欄位夾在 ±MAX_MONEY_INPUT（只處理有值的數字欄位） */
+function clampMoneyFields<T extends object>(params: T, fields: ReadonlyArray<keyof T>): T {
+  const out = params as Record<keyof T, unknown>;
+  for (const key of fields) {
+    const value = out[key];
+    if (typeof value === "number") out[key] = clampMoneyInput(value);
+  }
+  return params;
 }
 
 /** 人生事件：沒有年份或金額（不是有限數）的事件丟掉；其他欄位缺了就用新增事件時的預設值。每個事件都是新物件。 */
@@ -235,7 +283,7 @@ function toLoadedEvents(value: unknown): CustomEvent[] {
     events.push({
       year: e.year,
       name: typeof e.name === 'string' ? e.name : '',
-      amount: e.amount,
+      amount: clampMoneyInput(e.amount),
       type: e.type === 'interruption' ? 'interruption' : 'one-time',
       duration: isFiniteNumber(e.duration) && e.duration >= 1 ? e.duration : 1,
       isInsurable: e.isInsurable === true,
@@ -244,16 +292,19 @@ function toLoadedEvents(value: unknown): CustomEvent[] {
   return events;
 }
 
-/** 劇本的 params → 複利試算的 state。所有必填欄位一定是有限數，缺的用 DEFAULT_BASIC_PARAMS。 */
+/**
+ * 劇本的 params → 複利試算的 state。所有必填欄位一定是有限數：沒存的欄位用存檔當時的意思（LEGACY_MISSING_BASIC），
+ * 其他缺的或壞掉的用 DEFAULT_BASIC_PARAMS。金額夾在 ±MAX_MONEY_INPUT。
+ */
 export function toLoadedBasicParams(saved: unknown): BasicParams {
-  const params = pickKnownFields<BasicParams>(DEFAULT_BASIC_PARAMS, saved);
+  const params = pickKnownFields<BasicParams>(DEFAULT_BASIC_PARAMS, saved, LEGACY_MISSING_BASIC);
   params.customEvents = toLoadedEvents(asRecord(saved).customEvents);
-  return params;
+  return clampMoneyFields(params, BASIC_MONEY_FIELDS);
 }
 
-/** 劇本的 housingParams → 買房 vs 租屋的 state。缺的欄位（例如舊劇本沒有寬限期）用 DEFAULT_HOUSING_PARAMS。 */
+/** 劇本的 housingParams → 買房 vs 租屋的 state。缺的欄位（例如舊劇本沒有寬限期）用 DEFAULT_HOUSING_PARAMS。金額夾在 ±MAX_MONEY_INPUT。 */
 export function toLoadedHousingParams(saved: unknown): HousingParams {
-  return pickKnownFields<HousingParams>(DEFAULT_HOUSING_PARAMS, saved);
+  return clampMoneyFields(pickKnownFields<HousingParams>(DEFAULT_HOUSING_PARAMS, saved), HOUSING_MONEY_FIELDS);
 }
 
 /**

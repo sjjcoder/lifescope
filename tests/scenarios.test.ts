@@ -7,7 +7,9 @@ import { beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { BasicParams, MCParams } from "../lib/calculator.ts";
+import { calculateProjection } from "../lib/calculator.ts";
 import { DEFAULT_BASIC_PARAMS, DEFAULT_HOUSING_PARAMS } from "../lib/defaults.ts";
+import { MAX_MONEY_INPUT } from "../lib/money.ts";
 import {
   canSaveMore,
   cloneScenario,
@@ -157,7 +159,8 @@ describe("saved scenarios (lib/scenarios.ts)", () => {
     const list = getScenarios();
     assert.deepEqual(list.map((s) => s.name), ["空的"]);
     const loaded = toLoadedBasicParams(list[0].params);
-    assert.deepEqual(loaded, { ...DEFAULT_BASIC_PARAMS, customEvents: [] });
+    // 沒存的年調薪是 0（存檔當時的意思），其他用畫面預設值
+    assert.deepEqual(loaded, { ...DEFAULT_BASIC_PARAMS, salaryGrowthRate: 0, customEvents: [] });
   });
 
   // 曾經的問題：刪除成功時畫面什麼都不說，「最多只能存 3 組」的紅框留著，和「已存 2/3 組」同時出現。
@@ -227,10 +230,10 @@ describe("loading a saved scenario (toLoaded*)", () => {
     }
   }
 
-  test("empty params get every field from the defaults", () => {
+  test("empty params get every field from the defaults, except a missing raise, which was 0 when saved", () => {
     const loaded = toLoadedBasicParams({});
     assertComplete(loaded as unknown as Record<string, unknown>, DEFAULT_BASIC_PARAMS as unknown as Record<string, unknown>);
-    assert.equal(loaded.salaryGrowthRate, 3);
+    assert.equal(loaded.salaryGrowthRate, 0);
     assert.deepEqual(toLoadedBasicParams(undefined), toLoadedBasicParams({}));
     assert.deepEqual(toLoadedBasicParams([1, 2]), toLoadedBasicParams({}));
   });
@@ -248,8 +251,84 @@ describe("loading a saved scenario (toLoaded*)", () => {
     };
     const loaded = toLoadedBasicParams(april);
     assertComplete(loaded as unknown as Record<string, unknown>, DEFAULT_BASIC_PARAMS as unknown as Record<string, unknown>);
-    assert.deepEqual({ ...loaded }, { ...DEFAULT_BASIC_PARAMS, ...april, customEvents: [] });
-    assert.equal(loaded.salaryGrowthRate, 3);
+    // 年調薪：存檔當時沒有這個設定，是用「不調薪」算的（不是畫面預設的 3%）
+    assert.deepEqual({ ...loaded }, { ...DEFAULT_BASIC_PARAMS, ...april, salaryGrowthRate: 0, customEvents: [] });
+  });
+
+  // 曾經的問題：缺 salaryGrowthRate 的舊劇本被補成畫面預設的 3%，載入後期末資產多約 30%、財務自由早 3 年，畫面上沒有任何提示。
+  // 載入只能讓輸入框不再崩潰，不能改掉試算的數字：每個時期的劇本，載入後算出來要和存檔當時（直接拿存檔交給引擎）一模一樣。
+  test("old scenarios from every period give exactly the numbers they gave when saved", () => {
+    const april = {
+      currentAssets: 500_000,
+      monthlyIncome: 50_000,
+      monthlyExpense: 30_000,
+      monthlyInvestment: 15_000,
+      annualReturn: 7,
+      investmentYears: 30,
+      inflationRate: 2,
+    };
+    const shapes: Record<string, Record<string, unknown>> = {
+      // 2026-04-11～04-20：7 個欄位
+      april,
+      // 2026-04-25（fc8f6e9）：加上借款，還沒有續借頻率
+      leverage: { ...april, salaryGrowthRate: 2, leverageAmount: 1_000_000, leverageRate: 2.5, leverageYears: 7 },
+      // 2026-04-30（2c90ae8）：有人生事件、還沒有「開啟人生事件」開關（引擎從 05-01 起把沒有開關的事件當成關閉）
+      eventsNoSwitch: { ...april, salaryGrowthRate: 1, customEvents: [{ year: 5, name: "買車", amount: -800_000 }] },
+      // 2026-05-01（91175c9）～06-07：有開關，還沒有摩擦成本、保險、理專
+      eventsSwitch: {
+        ...april,
+        salaryGrowthRate: 1,
+        leverageAmount: 0,
+        leverageRate: 2.5,
+        leverageYears: 7,
+        leverageRecurYears: 0,
+        isEventsEnabled: true,
+        customEvents: [{ year: 5, name: "買車", amount: -800_000, type: "one-time", duration: 1 }],
+      },
+    };
+    for (const [name, saved] of Object.entries(shapes)) {
+      const whenSaved = calculateProjection(saved as unknown as BasicParams);
+      const loaded = calculateProjection(toLoadedBasicParams(saved));
+      assert.deepEqual(loaded, whenSaved, name);
+    }
+  });
+
+  test("a raise that was saved but is broken (null from a saved NaN) uses the screen default", () => {
+    assert.equal(toLoadedBasicParams({ salaryGrowthRate: null }).salaryGrowthRate, DEFAULT_BASIC_PARAMS.salaryGrowthRate);
+    assert.equal(toLoadedBasicParams({ salaryGrowthRate: "2" }).salaryGrowthRate, DEFAULT_BASIC_PARAMS.salaryGrowthRate);
+    assert.equal(toLoadedBasicParams({ salaryGrowthRate: 1.5 }).salaryGrowthRate, 1.5);
+  });
+
+  // 曾經的問題：金額上限只夾住輸入框，載入劇本沒有夾；上限加上以前存的劇本（或手改過的 localStorage）
+  // 可以帶進 1.5e308，滑桿放大後的上限 Math.ceil(v × 1.5) 變成 Infinity。
+  test("money loaded from a scenario is capped like the input boxes", () => {
+    const basic = toLoadedBasicParams({
+      currentAssets: 1.5e308,
+      monthlyIncome: -2e15,
+      monthlyExpense: 3e16,
+      monthlyInvestment: 15_000,
+      leverageAmount: 1e300,
+      insurancePremium: 9e15,
+      customEvents: [
+        { year: 3, name: "x", amount: -1e20 },
+        { year: 4, name: "y", amount: 1e18 },
+        { year: 5, name: "z", amount: -800_000 },
+      ],
+    });
+    assert.equal(basic.currentAssets, MAX_MONEY_INPUT);
+    assert.equal(basic.monthlyIncome, -MAX_MONEY_INPUT);
+    assert.equal(basic.monthlyExpense, MAX_MONEY_INPUT);
+    assert.equal(basic.monthlyInvestment, 15_000, "上限以內的金額不變");
+    assert.equal(basic.leverageAmount, MAX_MONEY_INPUT);
+    assert.equal(basic.insurancePremium, MAX_MONEY_INPUT);
+    assert.deepEqual(basic.customEvents?.map((e) => e.amount), [-MAX_MONEY_INPUT, MAX_MONEY_INPUT, -800_000]);
+    assert.ok(Number.isFinite(Math.ceil(basic.currentAssets * 1.5)), "滑桿放大後的上限不會變成 Infinity");
+
+    const housing = toLoadedHousingParams({ initialCapital: 1e308, housePrice: 2e15, monthlyRent: -1e16, loanYears: 30 });
+    assert.equal(housing.initialCapital, MAX_MONEY_INPUT);
+    assert.equal(housing.housePrice, MAX_MONEY_INPUT);
+    assert.equal(housing.monthlyRent, -MAX_MONEY_INPUT);
+    assert.equal(housing.loanYears, 30);
   });
 
   test("null (a saved NaN), strings and other wrong types fall back to the default", () => {
