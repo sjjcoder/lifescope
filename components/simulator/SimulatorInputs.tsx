@@ -2,7 +2,7 @@
 
 import React, { useId, useState } from "react";
 import { MAX_MONEY_INPUT, formatMoneyReading } from "@/lib/money";
-import { snapToRange } from "@/lib/slider";
+import { expandedSliderMax, snapToRange } from "@/lib/slider";
 import {
   formatNumber,
   getDecimalPlaces,
@@ -169,7 +169,8 @@ export function SliderInput({
   if (value !== prevValue) {
     setPrevValue(value);
     setLocalValue(value);
-    if (value > currentMax) setCurrentMax(Math.ceil(value * 1.5));
+    // 外部帶進來的值不一定經過輸入框的上限（例如以前存的劇本），放大滑桿一律用 expandedSliderMax，不會變成 Infinity
+    if (value > currentMax) setCurrentMax(expandedSliderMax(value));
   }
   if (max !== prevMax) {
     setPrevMax(max);
@@ -192,7 +193,7 @@ export function SliderInput({
   const handleIncrement = () => {
     const newVal = Math.min(MAX_MONEY_INPUT, roundToDecimals(localValue + step, decimals));
     if (newVal > currentMax) {
-      setCurrentMax(Math.ceil(newVal * 1.5));
+      setCurrentMax(expandedSliderMax(newVal));
     }
     setLocalValue(newVal);
     onChange(newVal);
@@ -229,7 +230,7 @@ export function SliderInput({
             value={localValue}
             onCommit={(v) => {
               setLocalValue(v);
-              if (v > currentMax) setCurrentMax(Math.ceil(v * 1.5));
+              if (v > currentMax) setCurrentMax(expandedSliderMax(v));
               onChange(v < min ? min : v);
             }}
             onDraftChange={isMoney ? setDraft : undefined}

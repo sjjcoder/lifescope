@@ -2,6 +2,7 @@
 // 曾經的問題（Recharts 版）：圖、提示框、表格各算各的，事件、保險理賠、portfolioValue 為 0、很小的貸款都會讓兩邊說的不一樣。
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { CategoryScale, Chart, LinearScale, LineController, LineElement, PointElement } from "chart.js";
 
 import { calculateProjection, type BasicParams, type CustomEvent, type YearlyData } from "../lib/calculator.ts";
 import {
@@ -13,12 +14,22 @@ import {
   describeGap,
   describeYearEvents,
   formatAxisMoney,
+  layoutMarkerButtons,
+  MARKER_BUTTON_SIZE,
+  MARKER_LABEL_GAP,
+  MARKER_MIN_DISTANCE,
+  markerLabelExtent,
+  MIN_AXIS_SPAN,
   projectionHasLoan,
   toPlotValue,
   tooltipFromTable,
   tooltipText,
+  yAxisSuggestedRange,
   yearRowLabel,
+  Y_TICK_LIMIT,
   type ChartTableData,
+  type EventMarker,
+  type MarkerPoint,
 } from "../lib/chartData.ts";
 import { formatWanCell } from "../lib/money.ts";
 
@@ -269,7 +280,12 @@ describe("axis labels and plotted values", () => {
     assert.equal(formatAxisMoney(25_000_000), "2,500 萬");
     assert.equal(formatAxisMoney(100_000_000), "1 億");
     assert.equal(formatAxisMoney(150_000_000), "1.5 億");
-    assert.equal(formatAxisMoney(-3_000_000), "-300 萬");
+    // 負數和提示框、表格一樣寫「負 」：細小的「-」在 14px 灰字裡容易看漏
+    assert.equal(formatAxisMoney(-3_000_000), "負 300 萬");
+    assert.equal(formatAxisMoney(-150_000_000), "負 1.5 億");
+    assert.equal(formatAxisMoney(-5000), "負 5,000 元");
+    assert.equal(formatAxisMoney(-0.4), "0", "四捨五入成 0 時不帶「負」");
+    assert.equal(formatAxisMoney(-3_000_000), formatWanCell(-3_000_000), "和表格同一個寫法");
     assert.equal(formatAxisMoney(0.1 + 0.2), "0", "浮點誤差不會變成小數");
     assert.equal(formatAxisMoney(Number.NaN), "");
     for (const huge of [1e15, 1e21, 3.4e17, -1e30]) {
@@ -277,6 +293,20 @@ describe("axis labels and plotted values", () => {
       assert.doesNotMatch(label, /e[+-]/i, label);
       assert.match(label, / 億$/);
     }
+  });
+
+  test("yAxisSuggestedRange: reference lines are always inside; tiny or all-zero data still spans 1 萬", () => {
+    assert.deepEqual(yAxisSuggestedRange([0, 0, 0]), { suggestedMin: undefined, suggestedMax: MIN_AXIS_SPAN });
+    assert.deepEqual(yAxisSuggestedRange([null, 0, Number.NaN]), { suggestedMin: undefined, suggestedMax: MIN_AXIS_SPAN });
+    assert.deepEqual(yAxisSuggestedRange([0, 3000]), { suggestedMin: undefined, suggestedMax: MIN_AXIS_SPAN });
+    assert.deepEqual(yAxisSuggestedRange([0, -3000]), { suggestedMin: -MIN_AXIS_SPAN, suggestedMax: undefined });
+    assert.deepEqual(yAxisSuggestedRange([-200, 300]), { suggestedMin: -MIN_AXIS_SPAN, suggestedMax: MIN_AXIS_SPAN });
+    // 1 萬以上交給 Chart.js 自己挑刻度
+    assert.deepEqual(yAxisSuggestedRange([0, 2_000_000]), { suggestedMin: undefined, suggestedMax: undefined });
+    // 參考線（0 元、目標）一定包含
+    assert.deepEqual(yAxisSuggestedRange([0, 2_000_000], [0]), { suggestedMin: 0, suggestedMax: 0 });
+    assert.deepEqual(yAxisSuggestedRange([0, 2_000_000], [30_000_000]), { suggestedMin: 30_000_000, suggestedMax: 30_000_000 });
+    assert.deepEqual(yAxisSuggestedRange([0, 0], [0]), { suggestedMin: 0, suggestedMax: MIN_AXIS_SPAN });
   });
 
   test("values that are not finite become gaps instead of breaking the chart", () => {
@@ -312,5 +342,186 @@ describe("reference lines", () => {
     assert.equal(describeGap(3_200_000, 3_000_000), "租屋多 20 萬");
     assert.equal(describeGap(3_000_000, 3_350_000), "買房多 35 萬");
     assert.equal(describeGap(3_000_000, 3_004_999), "差不多");
+  });
+});
+
+// 用 Chart.js 本身算 Y 軸刻度（canvas 換成只會量字寬的假物件），再用 formatAxisMoney 轉成畫面上的字。
+// 設定和 components/charts/ChartCanvas.tsx 的 Y 軸一樣（tests/charts.test.ts 檢查那邊用的是同一組）。
+// 曾經的問題：現有資產與月投資額都拉到 0 時，資產全是 0，刻度變成「0、0、0、1 元、1 元、1 元」。
+describe("Y axis ticks drawn by Chart.js", () => {
+  Chart.register(LineController, LineElement, PointElement, CategoryScale, LinearScale);
+
+  function fakeCanvas(width: number, height: number): HTMLCanvasElement {
+    const canvas: Record<string, unknown> = { width, height, style: {} };
+    const target: Record<PropertyKey, unknown> = {
+      canvas,
+      measureText: (text: string) => ({ width: String(text).length * 8 }),
+    };
+    // 其他畫圖的方法都當成什麼都不做
+    const context = new Proxy(target, {
+      get: (t, key) => (key in t ? t[key] : () => {}),
+      set: (t, key, value) => {
+        t[key] = value;
+        return true;
+      },
+    });
+    canvas.getContext = () => context;
+    return canvas as unknown as HTMLCanvasElement;
+  }
+
+  function tickLabels(values: number[], references: number[] = []): string[] {
+    const chart = new Chart(fakeCanvas(600, 340), {
+      type: "line",
+      data: { labels: values.map((_, i) => i), datasets: [{ data: values }] },
+      options: {
+        responsive: false,
+        animation: false,
+        scales: {
+          y: {
+            type: "linear",
+            beginAtZero: true,
+            ...yAxisSuggestedRange(values, references),
+            ticks: { maxTicksLimit: Y_TICK_LIMIT, precision: 0 },
+          },
+        },
+      },
+    });
+    try {
+      return chart.scales.y.ticks.map((tick) => formatAxisMoney(tick.value));
+    } finally {
+      chart.destroy();
+    }
+  }
+
+  function assertDistinct(labels: string[]) {
+    assert.equal(new Set(labels).size, labels.length, `刻度重複：${labels.join("、")}`);
+  }
+
+  test("all-zero data: distinct ticks up to 1 萬, no made-up 1 元", () => {
+    const zero = calculateProjection({ ...BASE, currentAssets: 0, monthlyInvestment: 0, investmentYears: 30 });
+    assert.ok(zero.every((d) => d.assets === 0 && d.realAssets === 0 && d.invested === 0), "兩個滑桿都在最小值 0 時，資產全是 0");
+    const labels = tickLabels(zero.map((d) => d.assets));
+    assertDistinct(labels);
+    assert.deepEqual(labels, ["0", "2,000 元", "4,000 元", "6,000 元", "8,000 元", "1 萬"]);
+  });
+
+  test("small amounts: whole-元 ticks only, never repeated", () => {
+    for (const values of [[0, 3], [0, 1], [0, 300, 500], [0, -3000], [0, -2, 0]]) {
+      const labels = tickLabels(values);
+      assertDistinct(labels);
+      for (const label of labels) assert.doesNotMatch(label, /\./, `不到 1 元的刻度：${label}`);
+    }
+    assert.deepEqual(tickLabels([0, -3000]), ["負 1 萬", "負 8,000 元", "負 6,000 元", "負 4,000 元", "負 2,000 元", "0"]);
+  });
+
+  test("ordinary amounts are untouched: Chart.js picks round 萬 ticks", () => {
+    const labels = tickLabels([500_000, 2_000_000, 21_347_917]);
+    assertDistinct(labels);
+    assert.equal(labels[0], "0");
+    assert.ok(labels.every((label) => label === "0" || / 萬$/.test(label)), labels.join("、"));
+  });
+});
+
+describe("event marker buttons (layoutMarkerButtons)", () => {
+  const marker = (year: number, ...names: string[]): EventMarker => ({ year, index: year, names, value: 0 });
+  /** 手機 375px：卡片裡的圖約 303px 寬，繪圖區約 220px，30 年每年約 7.3px */
+  const phoneX = (year: number) => 60 + year * 7.3;
+  /** 桌機：繪圖區約 590px，每年約 20px */
+  const desktopX = (year: number) => 70 + year * 19.7;
+
+  test("「第 3 年結婚、第 5 年買房」on a phone: one button, both names, jumps to year 3", () => {
+    const points: MarkerPoint[] = [
+      { marker: marker(5, "買房"), x: phoneX(5), y: 180 },
+      { marker: marker(3, "結婚"), x: phoneX(3), y: 200 },
+    ];
+    const buttons = layoutMarkerButtons(points, 303);
+    assert.equal(buttons.length, 1);
+    assert.deepEqual(buttons[0].markers.map((m) => m.year), [3, 5]);
+    assert.equal(buttons[0].x, phoneX(3));
+    assert.equal(buttons[0].y, 200);
+    assert.equal(buttons[0].label, "🌟 結婚、買房");
+    assert.equal(buttons[0].ariaLabel, "人生事件：第 3 年 結婚；第 5 年 買房。按一下到第 3 年這個事件的設定");
+  });
+
+  test("the same two events on a desktop also merge (about 39px apart, under 52px)", () => {
+    const buttons = layoutMarkerButtons(
+      [
+        { marker: marker(3, "結婚"), x: desktopX(3), y: 200 },
+        { marker: marker(5, "買房"), x: desktopX(5), y: 180 },
+      ],
+      660,
+    );
+    assert.equal(buttons.length, 1);
+  });
+
+  test("far apart events keep their own buttons, names and the old wording", () => {
+    const buttons = layoutMarkerButtons(
+      [
+        { marker: marker(3, "結婚"), x: desktopX(3), y: 200 },
+        { marker: marker(20, "退休", "旅行"), x: desktopX(20), y: 100 },
+      ],
+      660,
+    );
+    assert.equal(buttons.length, 2);
+    assert.deepEqual(buttons.map((b) => b.label), ["🌟 結婚", "🌟 退休、旅行"]);
+    assert.equal(buttons[1].ariaLabel, "第 20 年的人生事件：退休、旅行。按一下到這個事件的設定");
+    assert.deepEqual(buttons.map((b) => b.align), ["start", "center"]);
+  });
+
+  test("near the top edge the label goes below; near the sides it aligns inwards", () => {
+    const [top] = layoutMarkerButtons([{ marker: marker(15, "A"), x: 300, y: 40 }], 600);
+    assert.equal(top.below, true);
+    assert.equal(top.align, "center");
+    const [right] = layoutMarkerButtons([{ marker: marker(29, "B"), x: 580, y: 200 }], 600);
+    assert.equal(right.below, false);
+    assert.equal(right.align, "end");
+  });
+
+  // 易讀標準：可點的東西 ≥ 44px，彼此間距 ≥ 8px。各種寬度、各種事件組合下，任兩顆按鈕的中心都至少相距 52px，
+  // 每個事件都在某一顆按鈕裡，看得到的名稱標籤也不會互相重疊。
+  test("any two buttons are at least 44px + 8px apart, every event is kept, and shown labels never overlap", () => {
+    assert.equal(MARKER_MIN_DISTANCE, MARKER_BUTTON_SIZE + 8);
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const names = ["結婚", "買房", "生小孩", "換車", "Retire early", "出國唸書的學費", "🌟"];
+    for (let round = 0; round < 300; round++) {
+      const width = 280 + Math.floor(random() * 700);
+      const years = 10 + Math.floor(random() * 60);
+      const perYear = (width - 80) / years;
+      const count = 1 + Math.floor(random() * 12);
+      const chosen = new Set<number>();
+      while (chosen.size < Math.min(count, years)) chosen.add(1 + Math.floor(random() * years));
+      const points: MarkerPoint[] = [...chosen].map((year) => ({
+        marker: marker(year, names[Math.floor(random() * names.length)]),
+        x: 60 + year * perYear,
+        y: 20 + random() * 300,
+      }));
+      const buttons = layoutMarkerButtons(points, width);
+      for (let i = 1; i < buttons.length; i++) {
+        assert.ok(buttons[i].x - buttons[i - 1].x >= MARKER_MIN_DISTANCE, `round ${round}：按鈕相距 ${buttons[i].x - buttons[i - 1].x}px`);
+      }
+      assert.deepEqual(
+        buttons.flatMap((b) => b.markers.map((m) => m.year)).sort((a, b) => a - b),
+        [...chosen].sort((a, b) => a - b),
+        `round ${round}：每個事件都要在某一顆按鈕裡`,
+      );
+      const shown = buttons.filter((b) => b.label !== null).map((b) => markerLabelExtent(b.label as string, b.x, b.align));
+      for (let i = 1; i < shown.length; i++) {
+        assert.ok(shown[i][0] >= shown[i - 1][1] + MARKER_LABEL_GAP, `round ${round}：標籤重疊`);
+      }
+    }
+  });
+
+  test("a crowded row keeps every button but shows only 🌟, or nothing, where the full name would collide", () => {
+    // 手機上相隔 8 年（約 58px）：按鈕各自一顆，但長名稱放不下
+    const points: MarkerPoint[] = [3, 11, 19, 27].map((year) => ({ marker: marker(year, "出國唸書的學費"), x: phoneX(year), y: 200 }));
+    const buttons = layoutMarkerButtons(points, 303);
+    assert.equal(buttons.length, 4);
+    assert.deepEqual(buttons.map((b) => b.label), ["🌟 出國唸書的學費", null, "🌟", "🌟"]);
+    // 名稱沒顯示的按鈕，螢幕閱讀器照樣聽得到
+    assert.equal(buttons[1].ariaLabel, "第 11 年的人生事件：出國唸書的學費。按一下到這個事件的設定");
   });
 });

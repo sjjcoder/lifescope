@@ -177,10 +177,16 @@ export default function BasicTab({
           ) : (
             <div className="space-y-4 mb-4">
               {(basicParams.customEvents || []).map((ev, i) => (
+                // 圖上的事件標記按下去會把焦點移到這裡（app/simulator/page.tsx 的 handleEventClick）：
+                // tabIndex=-1 讓程式可以聚焦、按 Tab 不會多停一站；role="group" 加名稱，螢幕閱讀器會唸出是哪個事件。
+                // 焦點框和其他輸入框一樣是 2px 強調色（卡片上 ≥ 3:1，check-contrast 有量）
                 <div
                   key={i}
                   id={`life-event-${ev.year}-${i}`}
-                  className="flex flex-col gap-3 p-3 rounded-lg bg-[var(--bg-inset)] border border-pink-500/20 transition-all duration-300"
+                  role="group"
+                  aria-label={`人生事件 ${i + 1}：${ev.name || "未命名"}，第 ${ev.year} 年`}
+                  tabIndex={-1}
+                  className="flex flex-col gap-3 p-3 rounded-lg bg-[var(--bg-inset)] border border-pink-500/20 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                 >
                   {/* 第一行: 項目名稱、刪除按鈕 */}
                   <div className="flex items-center gap-2">

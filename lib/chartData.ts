@@ -39,6 +39,8 @@ export interface ChartReference {
 
 /** 每張圖都有的部分 */
 export interface ChartModelBase {
+  /** 圖的名稱（鍵盤選年份那一格的名稱：「資產成長曲線：選年份看數字」） */
+  name: string;
   /** X 軸：每一個點是第幾年 */
   years: number[];
   table: ChartTableData;
@@ -86,18 +88,60 @@ export function tooltipText(content: TooltipContent): string {
 }
 
 /**
- * Y 軸刻度：1 億以上用「億」，1 萬以上用「萬」，不到 1 萬用「元」；負數前面加「-」。
+ * Y 軸刻度：1 億以上用「億」，1 萬以上用「萬」，不到 1 萬用「元」；負數前面加「負 」（「負 200 萬」）。
  * 刻度是 Chart.js 挑的整齊數字（0、200 萬、1.5 億），小數只留需要的位數。
  * 曾經的問題：Recharts 版寫 `${val} 萬`，金額很大時 val 變成 1e+21 這種科學記號；這裡整數部分一律用 groupThousands（BigInt），不會出現 e+。
+ * 曾經的問題：負數寫成「-200 萬」。刻度是 14px 的灰字，細小的連字號很容易看漏，被讀成正的 200 萬；
+ * 同一張圖的提示框、表格（formatWanCell）和輸入框讀數（formatMoneyReading）都寫「負 」，這裡跟著一致。
  */
 export function formatAxisMoney(value: number): string {
   if (!Number.isFinite(value)) return "";
   const yuan = Math.round(Math.abs(value));
   if (yuan === 0) return "0";
-  const sign = value < 0 ? "-" : "";
+  const sign = value < 0 ? "負 " : "";
   if (yuan >= 1e8) return `${sign}${withFraction(yuan, 1e8, 8)} 億`;
   if (yuan >= 1e4) return `${sign}${withFraction(yuan, 1e4, 4)} 萬`;
   return `${sign}${groupThousands(yuan)} 元`;
+}
+
+/** Y 軸至少要涵蓋的金額（元）：所有數字都不到這個數時，刻度照這個範圍畫 */
+export const MIN_AXIS_SPAN = 10_000;
+/** Y 軸最多幾個刻度 */
+export const Y_TICK_LIMIT = 7;
+
+/**
+ * Y 軸的建議範圍（Chart.js 的 suggestedMin／suggestedMax：資料超出時圖會自動放大，所以只會加寬、不會切掉資料）。
+ * - 一定包含參考線（目標、0 元），否則線落在圖外面就看不到。
+ * - 圖上所有數字（含參考線）的絕對值都不到 1 萬元時，至少畫到 1 萬元；有負數時往下也至少畫到負 1 萬元。
+ * 曾經的問題：現有資產和月投資額都拉到 0（兩個滑桿的最小值）時，資產全是 0，Chart.js 把範圍改成 0～1，
+ * 刻度 0、0.2、0.4…1 四捨五入到元以後變成「0、0、0、1 元、1 元、1 元」。
+ * 刻度另外要設 precision: 0（components/charts/ChartCanvas.tsx），不會出現不到 1 元的刻度。
+ */
+export function yAxisSuggestedRange(
+  values: ReadonlyArray<number | null | undefined>,
+  references: ReadonlyArray<number> = [],
+): { suggestedMin?: number; suggestedMax?: number } {
+  let min: number | undefined;
+  let max: number | undefined;
+  for (const value of references) {
+    if (!Number.isFinite(value)) continue;
+    min = min === undefined ? value : Math.min(min, value);
+    max = max === undefined ? value : Math.max(max, value);
+  }
+  let maxAbs = 0;
+  let hasNegative = false;
+  let hasPositive = false;
+  for (const value of [...values, ...references]) {
+    if (typeof value !== "number" || !Number.isFinite(value)) continue;
+    maxAbs = Math.max(maxAbs, Math.abs(value));
+    if (value < 0) hasNegative = true;
+    if (value > 0) hasPositive = true;
+  }
+  if (maxAbs < MIN_AXIS_SPAN) {
+    if (hasNegative) min = Math.min(min ?? 0, -MIN_AXIS_SPAN);
+    if (hasPositive || !hasNegative) max = Math.max(max ?? 0, MIN_AXIS_SPAN);
+  }
+  return { suggestedMin: min, suggestedMax: max };
 }
 
 /** yuan ÷ unit，整數部分加千分位，小數最多 digits 位（去掉結尾的 0）。yuan 已經是整數，不會有浮點誤差的長尾巴。 */
@@ -119,6 +163,104 @@ export interface EventMarker {
   names: string[];
   /** 標記畫在「換算成今天的購買力」那條線上（元） */
   value: number;
+}
+
+/** 事件標記按鈕的大小（易讀標準：可點的東西 ≥ 44px） */
+export const MARKER_BUTTON_SIZE = 44;
+/** 兩顆標記按鈕中心至少相距多少（44px 按鈕＋易讀標準的 8px 間距） */
+export const MARKER_MIN_DISTANCE = MARKER_BUTTON_SIZE + 8;
+/** 名稱標籤最寬多少（app/globals.css 的 .chart-marker-label：max-width 10em、字 14px） */
+const MARKER_LABEL_MAX_WIDTH = 140;
+/** 兩個標籤之間至少留多少空白 */
+export const MARKER_LABEL_GAP = 8;
+
+/** 事件標記在圖上的位置（像素，相對於圖框左上角） */
+export interface MarkerPoint {
+  marker: EventMarker;
+  x: number;
+  y: number;
+}
+
+/** 圖上的一顆事件標記按鈕：靠得太近的標記合成一顆 */
+export interface MarkerButton {
+  /** 這顆按鈕代表的事件（依年份排）；按下去跳到第一個（最早的） */
+  markers: EventMarker[];
+  x: number;
+  y: number;
+  /** 名稱標籤對齊按鈕的哪一邊：靠左、靠右的按鈕往圖內對齊，標籤不會超出圖框 */
+  align: "start" | "center" | "end";
+  /** 按鈕太靠近圖的上緣時，標籤放到下面 */
+  below: boolean;
+  /** 看得到的標籤：「🌟 結婚、買房」；會碰到左邊的標籤時只留「🌟」；連 🌟 都放不下時是 null（名稱看提示框與表格） */
+  label: string | null;
+  /** 螢幕閱讀器唸的名稱：列出每一個事件的年份與名稱 */
+  ariaLabel: string;
+}
+
+/** 估計標籤的寬度（px）：中文字 14px、emoji 約 20px、英數字約 9px，加左右 padding；寧可估大，標籤才不會疊在一起 */
+function estimateLabelWidth(text: string): number {
+  let width = 8;
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    width += code >= 0x1f000 ? 20 : code >= 0x2e80 ? 14 : 9;
+  }
+  return Math.min(MARKER_LABEL_MAX_WIDTH, width);
+}
+
+/** 標籤左右兩端的位置（估計值，和 .chart-marker-label 的 data-align 規則一致） */
+export function markerLabelExtent(label: string, x: number, align: MarkerButton["align"]): [number, number] {
+  const width = estimateLabelWidth(label);
+  const half = MARKER_BUTTON_SIZE / 2;
+  if (align === "start") return [x - half, x - half + width];
+  if (align === "end") return [x + half - width, x + half];
+  return [x - width / 2, x + width / 2];
+}
+
+function markerAriaLabel(markers: EventMarker[]): string {
+  const first = markers[0];
+  if (markers.length === 1) return `第 ${first.year} 年的人生事件：${first.names.join("、")}。按一下到這個事件的設定`;
+  const parts = markers.map((m) => `第 ${m.year} 年 ${m.names.join("、")}`);
+  return `人生事件：${parts.join("；")}。按一下到第 ${first.year} 年這個事件的設定`;
+}
+
+/**
+ * 事件標記的按鈕與名稱怎麼擺（components/charts/ChartCanvas.tsx 用它畫 HTML 按鈕）。
+ * - 中心相距不到 MARKER_MIN_DISTANCE（52px）的標記合成一顆按鈕，按鈕放在最早那個事件的位置，按下去跳到它。
+ *   所以任兩顆按鈕的中心至少相距 52px：44px 的按鈕之間一定留 8px，不會互相蓋住、點不到。
+ * - 名稱標籤由左往右擺，會碰到左邊已經擺好的標籤時，只留「🌟」；連 🌟 都放不下就不顯示（名稱看提示框與表格）。
+ * 曾經的問題：每個事件各放一顆 44px 按鈕，手機上 30 年的圖每年只有約 7px，「第 3 年結婚、第 5 年買房」兩顆按鈕
+ * 和名稱疊成一團，後面的按鈕蓋住前面的，前一個點不到。
+ */
+export function layoutMarkerButtons(points: ReadonlyArray<MarkerPoint>, frameWidth: number): MarkerButton[] {
+  const sorted = points
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+    .slice()
+    .sort((a, b) => a.x - b.x || a.marker.year - b.marker.year);
+
+  const groups: MarkerPoint[][] = [];
+  for (const point of sorted) {
+    const group = groups[groups.length - 1];
+    if (group && point.x - group[0].x < MARKER_MIN_DISTANCE) group.push(point);
+    else groups.push([point]);
+  }
+
+  let lastLabelRight = Number.NEGATIVE_INFINITY;
+  return groups.map((group) => {
+    const anchor = group[0];
+    const markers = group.map((p) => p.marker);
+    const { x, y } = anchor;
+    const align: MarkerButton["align"] = x < frameWidth * 0.25 ? "start" : x > frameWidth * 0.75 ? "end" : "center";
+    let label: string | null = null;
+    for (const candidate of [`🌟 ${markers.flatMap((m) => m.names).join("、")}`, "🌟"]) {
+      const [left, right] = markerLabelExtent(candidate, x, align);
+      if (left >= lastLabelRight + MARKER_LABEL_GAP) {
+        label = candidate;
+        lastLabelRight = right;
+        break;
+      }
+    }
+    return { markers, x, y, align, below: y < 56, label, ariaLabel: markerAriaLabel(markers) };
+  });
 }
 
 export interface ProjectionModel extends ChartModelBase {
@@ -186,6 +328,7 @@ export function buildProjectionModel(data: YearlyData[], events: CustomEvent[] =
 
   const last = data[data.length - 1];
   return {
+    name: "資產成長曲線",
     years: data.map((d) => d.year),
     hasLoan,
     hasEvents,
@@ -224,8 +367,9 @@ export function buildFanModel(data: PercentileData[]): FanModel | null {
   if (!data || data.length === 0) return null;
   const last = data[data.length - 1];
   return {
+    name: "1,000 種未來的資產走勢圖",
     years: data.map((d) => d.year),
-    p10: data.map((d) => toPlotValue(d.p10)),
+    p10:data.map((d) => toPlotValue(d.p10)),
     p25: data.map((d) => toPlotValue(d.p25)),
     p50: data.map((d) => toPlotValue(d.p50)),
     p75: data.map((d) => toPlotValue(d.p75)),
@@ -268,8 +412,9 @@ export function buildCompareModel(data: HousingCompareData[], loanYears?: number
       ? [{ axis: "x", value: loanYears, label: `✨ 第 ${loanYears} 年房貸繳清`, tone: "muted" }]
       : [];
   return {
+    name: "租屋和買房的淨資產",
     years: data.map((d) => d.year),
-    rent: data.map((d) => toPlotValue(d.rentNetWorth)),
+    rent:data.map((d) => toPlotValue(d.rentNetWorth)),
     buy: data.map((d) => toPlotValue(d.buyNetWorth)),
     references,
     table: {
@@ -304,6 +449,7 @@ export function buildGoalModel(data: GoalTrajectoryPoint[], targetAssets: number
   const last = data[data.length - 1];
   const target = formatWanCell(targetAssets);
   return {
+    name: "目標回推對比",
     years: data.map((d) => d.year),
     current: data.map((d) => toPlotValue(d.current)),
     required: data.map((d) => toPlotValue(d.required)),

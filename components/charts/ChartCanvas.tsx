@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   CategoryScale,
   Chart,
@@ -18,12 +18,16 @@ import {
 } from "chart.js";
 import {
   formatAxisMoney,
+  layoutMarkerButtons,
   tooltipFromTable,
   tooltipText,
+  yAxisSuggestedRange,
   yearTickLabel,
+  Y_TICK_LIMIT,
   type ChartModelBase,
   type ChartReference,
   type EventMarker,
+  type MarkerPoint,
 } from "@/lib/chartData";
 import {
   CHART_COLORS,
@@ -262,9 +266,17 @@ interface Latest<M extends ChartModelBase> {
   markers: EventMarker[];
 }
 
-function buildOptions(model: ChartModelBase, colors: ChartColors, font: string, onTooltip: Hooks["onTooltip"]): ChartOptions<"line"> {
-  // Y 軸一定要包含參考線（目標、0 元），否則線落在圖外面就看不到
+function buildOptions(
+  model: ChartModelBase,
+  datasets: LineDataset[],
+  colors: ChartColors,
+  font: string,
+  onTooltip: Hooks["onTooltip"],
+): ChartOptions<"line"> {
+  // Y 軸一定要包含參考線（目標、0 元），否則線落在圖外面就看不到；
+  // 資料全是 0（或都不到 1 萬元）時至少畫到 1 萬元，刻度才不會變成「0、0、0、1 元、1 元、1 元」
   const yRefs = model.references.filter((r) => r.axis === "y").map((r) => r.value);
+  const yRange = yAxisSuggestedRange(datasets.flatMap((dataset) => dataset.data), yRefs);
   const tickFont = { size: CHART_FONT_SIZE.axis, family: font };
   return {
     responsive: true,
@@ -299,15 +311,17 @@ function buildOptions(model: ChartModelBase, colors: ChartColors, font: string, 
       y: {
         type: "linear",
         beginAtZero: true,
-        suggestedMin: yRefs.length > 0 ? Math.min(...yRefs) : undefined,
-        suggestedMax: yRefs.length > 0 ? Math.max(...yRefs) : undefined,
+        suggestedMin: yRange.suggestedMin,
+        suggestedMax: yRange.suggestedMax,
         grid: { color: colors.grid, lineWidth: 1, drawTicks: false },
         border: { display: false, dash: [3, 3] },
         ticks: {
           color: colors.axisText,
           font: tickFont,
           padding: 8,
-          maxTicksLimit: 7,
+          maxTicksLimit: Y_TICK_LIMIT,
+          // 刻度只用整數元：不會出現 0.2、0.4 這種四捨五入後重複的刻度
+          precision: 0,
           callback: (value) => formatAxisMoney(Number(value)),
         },
       },
@@ -327,8 +341,9 @@ function applyChart<M extends ChartModelBase>(chart: LineChart, latest: Latest<M
     markers: latest.markers,
     onMarkers: hooks.onMarkers,
   });
-  chart.data = { labels: latest.model.years, datasets: latest.datasets(latest.model, colors) };
-  chart.options = buildOptions(latest.model, colors, font, hooks.onTooltip);
+  const datasets = latest.datasets(latest.model, colors);
+  chart.data = { labels: latest.model.years, datasets };
+  chart.options = buildOptions(latest.model, datasets, colors, font, hooks.onTooltip);
   chart.update();
 }
 
@@ -374,7 +389,14 @@ function sameLayout(a: MarkerLayout, b: MarkerLayout): boolean {
  * - 資料（model）改變：同一個 Chart 換資料重畫。主題改變（subscribeChartTheme）：重讀 CSS 變數、同步重畫
  *   （列印前也要在瀏覽器拍下畫面之前畫好，所以不經過 React state）。
  * - 提示框：點一下、手指點、滑鼠滑過、鍵盤 ← → 都會出現；內容就是「用表格看」的那一列（tooltipFromTable）。
- * - canvas 是 role="img"，aria-label 是白話摘要；用鍵盤換年份時，旁邊看不見的 aria-live 區塊唸出那一年的數字。
+ *   滑鼠叫出的提示框會蓋住圖的上方，所以不管焦點在哪裡，按 Esc 都能收起（WCAG 1.4.13）。
+ * - 鍵盤與螢幕閱讀器：canvas 外面包一層 role="slider" 的框負責選年份，aria-valuetext 就是那一年的數字，
+ *   aria-describedby 指到白話摘要與操作說明。
+ *   曾經的問題：canvas 本身是 role="img"、tabIndex=0。img 不是可以操作的角色，NVDA／JAWS 移到上面時停在瀏覽模式，
+ *   ← → 被閱讀器拿去移動虛擬游標，onKeyDown 不會執行，aria-live 的年份播報也就永遠不會出現。
+ *   slider 會讓閱讀器自動切到焦點模式，數字由閱讀器直接唸出。
+ * - 事件標記：靠得太近的合成一顆（lib/chartData.ts 的 layoutMarkerButtons），任兩顆按鈕之間一定留 8px。
+ *   滑鼠移到標記上時，canvas 收到 mouseout、Chart.js 會清掉提示框，所以標記把滑鼠位置轉給 canvas（forwardHover）。
  */
 export default function ChartCanvas<M extends ChartModelBase>({
   model,
@@ -399,7 +421,8 @@ export default function ChartCanvas<M extends ChartModelBase>({
   const latestRef = useRef<Latest<M> | null>(null);
   const [tip, setTip] = useState<TipState | null>(null);
   const [layout, setLayout] = useState<MarkerLayout>(EMPTY_LAYOUT);
-  const [liveText, setLiveText] = useState("");
+  const summaryId = useId();
+  const hintId = useId();
   const markerList = useMemo(() => markers ?? [], [markers]);
 
   // 交給 Chart.js 的回呼：只會呼叫 state setter（每次 render 都是同一個函式），所以整個元件只建一份
@@ -448,19 +471,66 @@ export default function ChartCanvas<M extends ChartModelBase>({
     if (chartRef.current) applyChart(chartRef.current, latestRef.current, hooks);
   }, [model, datasets, markerList, hooks]);
 
+  // 提示框開著時，不管焦點在哪裡（例如只是滑鼠停在圖上），按 Esc 都收起來（WCAG 1.4.13：蓋住內容的提示要能不移動滑鼠就關掉）。
+  // 焦點在選年份的框上時，那裡的 onKeyDown 已經處理（preventDefault），這裡就不重複
+  const tipOpen = tip !== null;
+  useEffect(() => {
+    if (!tipOpen) return;
+    const onDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const chart = chartRef.current;
+      if (chart) activateIndex(chart, null);
+      setTip(null);
+    };
+    document.addEventListener("keydown", onDocumentKeyDown);
+    return () => document.removeEventListener("keydown", onDocumentKeyDown);
+  }, [tipOpen]);
+
   const count = model.years.length;
   const content = tip ? tooltipFromTable(model.table, tip.index) : null;
+  const firstYear = model.years[0] ?? 0;
+  const lastYear = model.years[count - 1] ?? firstYear;
 
-  const onKeyDown = (event: KeyboardEvent<HTMLCanvasElement>) => {
+  // 事件標記：靠得太近的合成一顆，名稱放不下時只留 🌟（lib/chartData.ts）
+  const markerButtons = useMemo(() => {
+    const points: MarkerPoint[] = layout.positions.flatMap((position) => {
+      const marker = markerList.find((m) => m.year === position.year);
+      return marker ? [{ marker, x: position.x, y: position.y }] : [];
+    });
+    return layoutMarkerButtons(points, layout.width);
+  }, [layout, markerList]);
+
+  /**
+   * 滑鼠移到事件標記上：把「滑到標記中心」轉給 canvas，當成滑到那一年。
+   * 不能直接在這裡叫出提示框：canvas 同時收到 mouseout，Chart.js 在下一個畫面才處理（每種事件各自節流），
+   * 會把剛叫出的提示框清掉。轉一個 mousemove 給它，它會先處理 mouseout、再處理這個 mousemove。
+   */
+  const forwardHover = (button: HTMLButtonElement) => {
+    const rect = button.getBoundingClientRect();
+    canvasRef.current?.dispatchEvent(
+      new MouseEvent("mousemove", { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, bubbles: true }),
+    );
+  };
+
+  const hideTip = () => {
+    const chart = chartRef.current;
+    if (chart && tip) activateIndex(chart, null);
+    setTip(null);
+  };
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const chart = chartRef.current;
     if (!chart || count === 0) return;
     const current = tip?.index;
     let next: number | null;
     switch (event.key) {
+      // slider 的慣例：→ ↑ 往後一年、← ↓ 往前一年
       case "ArrowRight":
+      case "ArrowUp":
         next = current === undefined ? 0 : Math.min(count - 1, current + 1);
         break;
       case "ArrowLeft":
+      case "ArrowDown":
         next = current === undefined ? count - 1 : Math.max(0, current - 1);
         break;
       case "Home":
@@ -476,62 +546,66 @@ export default function ChartCanvas<M extends ChartModelBase>({
         return;
     }
     event.preventDefault();
+    // 換年份後 Chart.js 送出提示框（setTip），選年份框的 aria-valuetext 跟著換成那一年的數字，閱讀器直接唸
     activateIndex(chart, next);
-    if (next === null) {
-      setTip(null);
-      setLiveText("");
-      return;
-    }
-    const nextContent = tooltipFromTable(model.table, next);
-    setLiveText(nextContent ? tooltipText(nextContent) : "");
-  };
-
-  // 離開圖（按 Tab 走開、手指點到別的地方）就收起提示框
-  const onBlur = () => {
-    const chart = chartRef.current;
-    if (chart && tip) activateIndex(chart, null);
-    setTip(null);
+    if (next === null) setTip(null);
   };
 
   const pct = tip && tip.width > 0 ? Math.min(100, Math.max(0, (tip.x / tip.width) * 100)) : 0;
 
   return (
     <div>
+      {/* 白話摘要：選年份框的 aria-describedby 指到這裡（hidden 也算得到說明，瀏覽模式不會另外再唸一次） */}
+      <p id={summaryId} hidden>
+        {`${model.summary}。每一年的數字，可以按上面的「用表格看」。`}
+      </p>
       <div className={`chart-frame ${heightClass}`}>
-        <canvas
-          ref={canvasRef}
-          className="chart-canvas"
-          role="img"
-          aria-label={`${model.summary}。每一年的數字，可以按上面的「用表格看」。`}
+        {/* 選年份的框：Chart.js 依 canvas 的上一層決定大小，所以它撐滿圖框（.chart-slider）。
+            點一下圖也會把焦點移到這裡；按 Tab 走開、手指點到別的地方（onBlur）就收起提示框 */}
+        <div
+          className="chart-slider"
+          role="slider"
           tabIndex={0}
+          aria-label={`${model.name}：選年份看數字`}
+          aria-valuemin={firstYear}
+          aria-valuemax={lastYear}
+          aria-valuenow={tip ? (model.years[tip.index] ?? firstYear) : firstYear}
+          aria-valuetext={content ? tooltipText(content) : "還沒選年份"}
+          aria-describedby={`${summaryId} ${hintId}`}
           onKeyDown={onKeyDown}
-          onBlur={onBlur}
-        />
-        {layout.positions.map((position) => {
-          const marker = markerList.find((m) => m.year === position.year);
-          if (!marker) return null;
-          const names = marker.names.join("、");
-          const align = position.x < layout.width * 0.25 ? "start" : position.x > layout.width * 0.75 ? "end" : "center";
+          onBlur={hideTip}
+        >
+          <canvas ref={canvasRef} className="chart-canvas" aria-hidden="true" />
+        </div>
+        {markerButtons.map((button) => {
+          const first = button.markers[0];
           return (
             <button
-              key={marker.year}
+              key={first.year}
               type="button"
               className="chart-marker"
-              data-align={align}
-              data-below={position.y < 56 ? "true" : undefined}
-              style={{ left: position.x, top: position.y }}
-              aria-label={`第 ${marker.year} 年的人生事件：${names}。按一下到這個事件的設定`}
-              onClick={() => onMarkerClick?.(marker)}
+              data-align={button.align}
+              data-below={button.below ? "true" : undefined}
+              style={{ left: button.x, top: button.y }}
+              aria-label={button.ariaLabel}
+              onClick={() => onMarkerClick?.(first)}
+              onMouseEnter={(event) => forwardHover(event.currentTarget)}
+              // 移回圖上時交給 Chart.js 換年份；移到圖外面就收起
+              onMouseLeave={(event) => {
+                if (event.relatedTarget !== canvasRef.current) hideTip();
+              }}
             >
               <span className="chart-marker-dot" aria-hidden="true" />
-              <span className="chart-marker-label" aria-hidden="true">
-                🌟 {names}
-              </span>
+              {button.label && (
+                <span className="chart-marker-label" aria-hidden="true">
+                  {button.label}
+                </span>
+              )}
             </button>
           );
         })}
         {tip && content && (
-          // 螢幕閱讀器改聽下面的 aria-live（鍵盤換年份時才唸），這裡不重複唸
+          // 螢幕閱讀器聽選年份框的 aria-valuetext（同一份數字），這裡不重複唸
           <div className="chart-tooltip no-print" aria-hidden="true" style={{ left: tip.x, transform: `translateX(-${pct}%)` }}>
             <p className="chart-tooltip-title">{content.title}</p>
             <dl>
@@ -561,11 +635,8 @@ export default function ChartCanvas<M extends ChartModelBase>({
           </li>
         ))}
       </ul>
-      <p className="chart-hint no-print">
+      <p id={hintId} className="chart-hint no-print">
         點一下圖上任何一年，就會顯示那一年的數字。用鍵盤時，先移到圖上，再按 ← → 鍵換年份。{extraHint ?? ""}
-      </p>
-      <p className="sr-only" aria-live="polite">
-        {liveText}
       </p>
     </div>
   );

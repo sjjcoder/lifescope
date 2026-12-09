@@ -87,6 +87,9 @@ export default function Footer() {
             <ul className="space-y-2">
               <li><Link href="/privacy" className={footerLinkClass} style={footerLinkStyle}>隱私權政策</Link></li>
               <li><Link href="/terms" className={footerLinkClass} style={footerLinkStyle}>服務條款</Link></li>
+              {/* 網站用到的開源套件（Chart.js、React、Next.js…）的著作權聲明與授權全文：正式建置會拿掉套件註解裡的聲明，
+                  MIT 等授權要求散布時附上，所以集中在這個檔案（scripts/generate-notices.mjs 產生，check:licenses 檢查有沒有漏） */}
+              <li><a href="/third-party-notices.txt" className={footerLinkClass} style={footerLinkStyle}>第三方套件授權</a></li>
             </ul>
           </div>
 
