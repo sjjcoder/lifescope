@@ -1,6 +1,7 @@
 SIL Open Font License 1.1 全文，取自官方發布文字；字型著作權見第三方授權聲明（public/third-party-notices.txt）。
-（逐字複製自 fontTools 4.63.0 隨附的 LICENSE.external，和 matplotlib 隨附的 LICENSE_STIX 逐字相同。授權本文從下一個非空白行開始，scripts/generate-notices.mjs 只取本文。）
+（逐字複製自 fontTools 4.63.0 隨附的 LICENSE.external，和 matplotlib 隨附的 LICENSE_STIX 逐字相同。授權本文在下面兩行標記之間，scripts/generate-notices.mjs 只取標記之間的文字。）
 
+----- BEGIN LICENSE TEXT -----
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
 -----------------------------------------------------------
 
@@ -86,3 +87,4 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+----- END LICENSE TEXT -----

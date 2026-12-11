@@ -196,51 +196,78 @@ export function fontNoticeHeading(font) {
   return `字型：${font.family}（${font.loader} 自託管）`;
 }
 
-/** licenses/ 裡的授權檔：開頭幾行說明出處，空一行之後才是授權本文。只回傳本文（換行統一成 \n）。 */
-export function licenseBody(fileText) {
-  const text = fileText.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
-  const gap = text.indexOf("\n\n");
-  return (gap < 0 ? text : text.slice(gap + 2)).trim();
+/** licenses/ 裡的授權檔用這兩行把授權本文包起來；標記以外的文字（說明出處等）不會進聲明檔 */
+export const LICENSE_TEXT_BEGIN = "----- BEGIN LICENSE TEXT -----";
+export const LICENSE_TEXT_END = "----- END LICENSE TEXT -----";
+
+/** 去掉開頭的 BOM，換行統一成 \n */
+function normalizeText(text) {
+  return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 }
 
-const NOTICE_SECTION_START = /\n-{80}\n(?:套件|字型)：/;
+/**
+ * licenses/ 裡的授權檔：回傳兩行標記（LICENSE_TEXT_BEGIN、LICENSE_TEXT_END，各自獨占一行）之間的授權本文，
+ * 換行統一成 \n、去掉本文前後的空行。沒有標記、標記不只一組或順序不對時回傳 null（呼叫的地方當成錯誤，不會悄悄截掉內容）。
+ * 曾經的問題：一律丟掉第一個空行之前的文字（當成說明出處的那幾行）。之後放進沒有說明、直接是官方原文的授權檔時，
+ * 授權的標題與版本行會被截掉，產生聲明檔和檢查聲明檔用的是同一份截過的文字，檢查照樣通過。
+ * @param {string} fileText
+ * @returns {string | null}
+ */
+export function licenseBody(fileText) {
+  const lines = normalizeText(fileText).split("\n").map((line) => line.trimEnd());
+  const begins = lines.flatMap((line, i) => (line === LICENSE_TEXT_BEGIN ? [i] : []));
+  const ends = lines.flatMap((line, i) => (line === LICENSE_TEXT_END ? [i] : []));
+  if (begins.length !== 1 || ends.length !== 1 || ends[0] <= begins[0]) return null;
+  const body = lines.slice(begins[0] + 1, ends[0]).join("\n").replace(/^\n+|\n+$/g, "");
+  return body === "" ? null : body;
+}
+
+/** 聲明檔裡每一段的標題行：套件（「套件：chart.js@4.6.2」）或字型（「字型：Inter（…）」），一定在行首 */
+const NOTICE_HEADING = /^(?:套件|字型)：/;
 
 /**
- * 比對聲明檔與原始碼用到的字型。
+ * 比對聲明檔與原始碼用到的字型。每種字型的段落從它的標題行（整行相符）開始，到下一個「套件：」或「字型：」標題行之前為止，
+ * 不靠分隔線的長度切段：分隔線少畫或畫錯，前後兩段也不會併在一起，某種字型不會借到下一段的授權全文。
  * @param {string} text 聲明檔內容
  * @param {string[]} families 原始碼用到的字型（findGoogleFonts 的結果）
  * @param {(license: string) => string | null} readLicenseText 讀 licenses/ 裡的授權檔；讀不到回傳 null
+ * @param {ReadonlyArray<(typeof FONT_NOTICES)[number]>} [fonts] 字型的著作權與授權（預設 FONT_NOTICES；測試可以換）
  * @returns {string[]} 問題；空陣列代表沒有問題
  */
-export function fontNoticeProblems(text, families, readLicenseText) {
-  const normalized = text.replace(/\r\n?/g, "\n");
+export function fontNoticeProblems(text, families, readLicenseText, fonts = FONT_NOTICES) {
+  const lines = normalizeText(text).split("\n");
   const squash = (s) => s.replace(/\s+/g, " ").trim();
   const problems = [];
   for (const family of families) {
-    const font = FONT_NOTICES.find((item) => item.family === family);
+    const font = fonts.find((item) => item.family === family);
     if (!font) {
       problems.push(`原始碼用到字型 ${family}（next/font/google），scripts/check-licenses.mjs 的 FONT_NOTICES 沒有它的著作權與授權`);
       continue;
     }
     const heading = fontNoticeHeading(font);
-    const start = normalized.indexOf(`${heading}\n`);
-    if (start < 0) {
+    const starts = lines.flatMap((line, i) => (line.trimEnd() === heading ? [i] : []));
+    if (starts.length === 0) {
       problems.push(`${NOTICES_FILE} 沒有列到字型：${family}`);
       continue;
     }
-    const rest = normalized.slice(start + heading.length);
-    const next = rest.search(NOTICE_SECTION_START);
-    const section = next < 0 ? rest : rest.slice(0, next);
+    if (starts.length > 1) problems.push(`${NOTICES_FILE} 的字型 ${family} 列了 ${starts.length} 次`);
+    const next = lines.findIndex((line, i) => i > starts[0] && NOTICE_HEADING.test(line));
+    const section = lines.slice(starts[0] + 1, next < 0 ? lines.length : next).join("\n");
     if (!section.includes(font.copyright)) problems.push(`${NOTICES_FILE} 的 ${family} 沒有著作權聲明「${font.copyright}」`);
     const licenseText = readLicenseText(font.license);
+    const body = licenseText === null ? null : licenseBody(licenseText);
+    const file = LICENSE_TEXT_FILES[font.license] ?? "LICENSE_TEXT_FILES 沒有這個授權";
     if (licenseText === null) {
-      problems.push(`找不到 ${font.license} 的授權全文（${LICENSE_TEXT_FILES[font.license] ?? "LICENSE_TEXT_FILES 沒有這個授權"}）`);
-    } else if (!squash(section).includes(squash(licenseBody(licenseText)))) {
+      problems.push(`找不到 ${font.license} 的授權全文（${file}）`);
+    } else if (body === null) {
+      problems.push(`${file} 要用「${LICENSE_TEXT_BEGIN}」與「${LICENSE_TEXT_END}」兩行（各一次）把授權本文包起來`);
+    } else if (!squash(section).includes(squash(body))) {
       problems.push(`${NOTICES_FILE} 的 ${family} 沒有附 ${font.license} 授權全文`);
     }
   }
-  for (const m of normalized.matchAll(/^字型：([^（\n]+)（/gm)) {
-    if (!families.includes(m[1])) problems.push(`${NOTICES_FILE} 列了已經不用的字型：${m[1]}`);
+  for (const line of lines) {
+    const m = line.match(/^字型：([^（]+)（/);
+    if (m && !families.includes(m[1])) problems.push(`${NOTICES_FILE} 列了已經不用的字型：${m[1]}`);
   }
   return problems;
 }
@@ -257,7 +284,7 @@ export function noticeHeading(pkg) {
  * @returns {{ missing: string[], extra: string[] }} missing：沒列到的「名稱@版本」；extra：檔案裡有、但已經不用的
  */
 export function noticesProblems(text, packages) {
-  const listed = new Set([...text.matchAll(/^套件：(\S+)/gm)].map((m) => m[1]));
+  const listed = new Set([...normalizeText(text).matchAll(/^套件：(\S+)/gm)].map((m) => m[1]));
   const expected = new Set(packages.map((pkg) => `${pkg.name}@${pkg.version}`));
   return {
     missing: [...expected].filter((id) => !listed.has(id)).sort(),

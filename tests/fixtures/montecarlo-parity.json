@@ -36,8 +36,7 @@
     {"name":"initialAssets is a boolean","payload":{"initialAssets":true}},
     {"name":"volatility is an object","payload":{"volatility":{}}},
     {"name":"monthlyWithdrawal is an array","payload":{"monthlyWithdrawal":[1]}},
-    {"name":"dynamicRatio is a boolean","payload":{"dynamicRatio":false}},
-    {"name":"loan rate too small to amortize","payload":{"volatility":0,"leverageAmount":1000000,"leverageRate":1e-14,"leverageYears":5}}
+    {"name":"dynamicRatio is a boolean","payload":{"dynamicRatio":false}}
   ],
   "statistical": [
     {"name":"accumulation (page default, 15% volatility)","payload":{"initialAssets":500000,"monthlyContribution":15000,"monthlyWithdrawal":0,"monthlyInsurance":0,"years":30,"expectedReturn":7,"volatility":15,"inflationMean":2,"blackSwanEvents":[],"jumpProbability":0,"jumpImpact":20,"isDynamic":false,"dynamicRatio":20,"lifeStages":[{"endYear":10,"familySize":1},{"endYear":30,"familySize":3},{"endYear":50,"familySize":2}],"salaryGrowthRate":3,"leverageAmount":0,"leverageRate":0,"leverageYears":0,"leverageRecurYears":0},"pathsPerSeed":20000,"seeds":50,"stats":{"p10":12790918.02,"p50":23816667.08,"p90":47429459.38,"medianEndingWealth":23816667.08,"ruinProbability":0.0},"seedSpread":{"p10":65846.66,"p50":87509.73,"p90":326322.22,"medianEndingWealth":87509.73,"ruinProbability":0.0}},

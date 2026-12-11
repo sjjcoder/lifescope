@@ -157,6 +157,20 @@ describe("deterministic paths (volatility 0, no random jumps)", () => {
   });
 });
 
+// 曾經的問題：利率小到 (1 + r)^n 在浮點數裡等於 1（例如 1e-14%）時丟錯（比照舊 Lambda 的 ZeroDivisionError），
+// 複利試算卻算得出來，三邊不一致。現在和 lib/calculator.ts、backend/report/engine.py 一樣照 0% 算。
+// 舊 Lambda 照舊會拒絕，所以 scripts/mc_parity.py 不再把這一項列在 rejected。
+describe("loans at tiny interest rates", () => {
+  test("a rate too small for the annuity formula is treated as 0%, like the other two engines", () => {
+    const loan = { volatility: 0, leverageAmount: 1_000_000, leverageYears: 5 };
+    const zero = runSimulation({ ...loan, leverageRate: 0 }, { numSimulations: 10 });
+    for (const rate of [1e-14, 1e-12, 1e-8]) {
+      assert.deepEqual(runSimulation({ ...loan, leverageRate: rate }, { numSimulations: 10 }), zero, `${rate}%`);
+    }
+    assert.ok(!fixture.rejected.some((c) => /too small to amortize/.test(c.name)), "比對基準不再要求丟錯");
+  });
+});
+
 describe("input validation and clamping (same rules as the Lambda's _num)", () => {
   test("rejects every payload the Lambda rejects", () => {
     assert.ok(fixture.rejected.length > 0);

@@ -20,10 +20,12 @@ import {
   calculateRequiredYears,
   effectiveGraceYears,
   formatTWD,
+  MIN_AMORTIZING_MONTHLY_RATE,
   projectGoalFutureValue,
   type BasicParams,
   type HousingParams,
 } from "../lib/calculator.ts";
+import { DEFAULT_BASIC_PARAMS, DEFAULT_HOUSING_PARAMS } from "../lib/defaults.ts";
 
 function assertClose(actual: number, expected: number, tolerance: number, message?: string) {
   assert.ok(
@@ -353,5 +355,48 @@ describe("formatTWD (stat cards and chart summaries)", () => {
     assert.equal(formatTWD(Number.NaN), "—");
     assert.equal(formatTWD(Number.POSITIVE_INFINITY), "—");
     assert.equal(formatTWD(Number.NEGATIVE_INFINITY), "—");
+  });
+});
+
+// 曾經的問題：信貸利率的下限改成 0% 以後，手改過的劇本可以帶進 1e-14% 這種極小的正利率。1 + 月利率在浮點數裡等於 1，
+// 年金公式的分母 (1 + r)^n − 1 是 0：每月還款變成 Infinity，第一個月就一次還清。再大一點時分母不是 0，但 1 + r 被捨入，差一成。
+// 現在月利率低於 MIN_AMORTIZING_MONTHLY_RATE（1e-9）時照 0% 算（本金 ÷ 月數），lib/montecarlo.ts、backend/report/engine.py 同一個規則。
+describe("loans at tiny interest rates", () => {
+  const P = 1_000_000;
+
+  test("a rate too small for the annuity formula pays like 0%, never Infinity", () => {
+    for (const rate of [1e-14, 1e-13, 1.3e-13, 1e-12, 1e-10, 1e-8]) {
+      assert.equal(calculateMonthlyLoanPayment(P, rate, 5), P / 60, `信貸 ${rate}%`);
+      assert.equal(calculateMonthlyMortgage(P, rate, 30), P / 360, `房貸 ${rate}%`);
+    }
+    assert.equal(calculateMonthlyLoanPayment(P, 0, 5), P / 60);
+    assert.equal(MIN_AMORTIZING_MONTHLY_RATE, 1e-9);
+  });
+
+  test("just above the switch the annuity formula is used, and it stays close to 0%", () => {
+    const annualPct = MIN_AMORTIZING_MONTHLY_RATE * 12 * 100 * 2; // 月利率 2e-9
+    const payment = calculateMonthlyLoanPayment(P, annualPct, 5);
+    assert.notEqual(payment, P / 60);
+    assert.ok(Math.abs(payment - P / 60) / (P / 60) < 1e-6, String(payment));
+    // 一般的利率不受影響（年金公式）
+    const r = 2.5 / 100 / 12;
+    const power = Math.pow(1 + r, 84);
+    assert.equal(calculateMonthlyLoanPayment(P, 2.5, 7), (P * r * power) / (power - 1));
+  });
+
+  test("projections and rent-vs-buy with a tiny rate match 0% to the yuan", () => {
+    const base: BasicParams = { ...DEFAULT_BASIC_PARAMS, customEvents: [], leverageAmount: P, leverageYears: 5, leverageRecurYears: 0 };
+    const tiny = calculateProjection({ ...base, leverageRate: 1e-14 });
+    const zero = calculateProjection({ ...base, leverageRate: 0 });
+    for (const [i, row] of tiny.entries()) {
+      assert.ok(Number.isFinite(row.assets), `第 ${row.year} 年`);
+      assert.ok(Math.abs(row.assets - zero[i].assets) < 1, `第 ${row.year} 年：${row.assets} vs ${zero[i].assets}`);
+    }
+    const house = { ...DEFAULT_HOUSING_PARAMS, loanRate: 1e-14 };
+    const tinyHouse = calculateHousingCompare(house);
+    const zeroHouse = calculateHousingCompare({ ...house, loanRate: 0 });
+    for (const [i, row] of tinyHouse.entries()) {
+      assert.ok(Number.isFinite(row.buyNetWorth) && Math.abs(row.buyNetWorth - zeroHouse[i].buyNetWorth) < 1, `買房第 ${row.year} 年`);
+    }
   });
 });

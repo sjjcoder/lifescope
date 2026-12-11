@@ -162,15 +162,26 @@ export function formatNumber(num: number): string {
 }
 
 /**
+ * 月利率低於這個數字時，本息攤還改用 0% 的算法（本金 ÷ 月數）。
+ * 曾經的問題：信貸利率的下限改成 0% 以後，手改過的劇本或參數檔可以帶進 1e-14% 這種極小的正利率。
+ * 1 + 月利率在浮點數裡等於 1，(1 + r)^n − 1 是 0，年金公式除以 0 變成 Infinity（Python 版直接 ZeroDivisionError）；
+ * 再大一點（例如月利率 1e-15）分母不是 0，但 1 + r 已經被捨入，算出來差一成。
+ * 月利率 1e-9 時，年金公式的捨入誤差與「當成 0%」的誤差都在一千萬分之一左右，所以從這裡切換。
+ * 換成年利率約 0.0000012%，輸入框（每格 0.1%）打不出來，只有手改過的資料會遇到。
+ * lib/montecarlo.ts 與 backend/report/engine.py 用同一個數字（tests 比對三邊）。
+ */
+export const MIN_AMORTIZING_MONTHLY_RATE = 1e-9;
+
+/**
  * 試算信貸/房貸每月本息攤還金額
- * 採用等額本息攤還法
+ * 採用等額本息攤還法；利率 0%（或小到算不出正常結果，見 MIN_AMORTIZING_MONTHLY_RATE）時只還本金
  */
 export function calculateMonthlyLoanPayment(principal: number, annualRate: number, years: number): number {
   if (principal <= 0 || years <= 0) return 0;
-  if (annualRate <= 0) return principal / (years * 12);
-  
   const monthlyRate = annualRate / 100 / 12;
   const totalMonths = years * 12;
+  if (!(monthlyRate >= MIN_AMORTIZING_MONTHLY_RATE)) return principal / totalMonths;
+
   // P * r * (1+r)^n / ((1+r)^n - 1)
   const power = Math.pow(1 + monthlyRate, totalMonths);
   return principal * monthlyRate * power / (power - 1);
@@ -308,7 +319,7 @@ export function calculateMonthlyMortgage(principal: number, annualRate: number, 
   if (principal <= 0 || years <= 0) return 0;
   const r = annualRate / 100 / 12;
   const n = years * 12;
-  if (r === 0) return principal / n;
+  if (!(r >= MIN_AMORTIZING_MONTHLY_RATE)) return principal / n; // 0% 或小到年金公式會除以 0（見 MIN_AMORTIZING_MONTHLY_RATE）
   return principal * (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
 }
 
@@ -319,7 +330,7 @@ function remainingLoanBalance(principal: number, annualRate: number, totalYears:
   const r = annualRate / 100 / 12;
   const n = totalYears * 12;
   const p = yearsPaid * 12;
-  if (r === 0) return principal * (1 - p / n);
+  if (!(r >= MIN_AMORTIZING_MONTHLY_RATE)) return principal * (1 - p / n); // 0% 或小到年金公式會除以 0
   const factor1 = Math.pow(1 + r, n);
   const factor2 = Math.pow(1 + r, p);
   return principal * (factor1 - factor2) / (factor1 - 1);

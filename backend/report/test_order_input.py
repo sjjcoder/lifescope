@@ -15,8 +15,11 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from engine import (BasicParams, HousingParams, MCParams, calculate_housing_compare,  # noqa: E402
-                    effective_grace_years, monthly_mortgage_label)
+from engine import (MIN_AMORTIZING_MONTHLY_RATE, BasicParams, HousingParams, MCParams,  # noqa: E402
+                    _remaining_loan_balance, calculate_housing_compare, calculate_projection,
+                    effective_grace_years, monthly_loan_payment, monthly_mortgage_label)
+
+ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 
 with open(os.path.join(HERE, "sample_order.json"), encoding="utf-8") as f:
     ORDER = json.load(f)
@@ -103,6 +106,40 @@ class MortgageLabel(unittest.TestCase):
             source = f.read()
         self.assertIn('monthly_mortgage_label(h["grace_years"])', source)
         self.assertNotIn('"寬限期後每月房貸"', source)
+
+
+
+class TinyLoanRate(unittest.TestCase):
+    # 曾經的問題：信貸利率的下限改成 0% 以後，參數檔可以帶進 1e-14% 這種極小的正利率。1 + r 在浮點數裡等於 1，
+    # (1 + r) ** n - 1 是 0，monthly_loan_payment 直接 ZeroDivisionError。現在月利率低於 1e-9 時照 0% 算（本金 ÷ 月數），
+    # 和 lib/calculator.ts、lib/montecarlo.ts 同一個規則。
+    def test_tiny_rates_pay_like_zero_percent(self):
+        for rate in (1e-14, 1e-13, 1.3e-13, 1e-12, 1e-10, 1e-8):
+            self.assertEqual(monthly_loan_payment(1_000_000, rate, 5), 1_000_000 / 60, rate)
+            self.assertEqual(_remaining_loan_balance(1_000_000, rate, 30, 10), 1_000_000 * (1 - 120 / 360), rate)
+        self.assertEqual(monthly_loan_payment(1_000_000, 0, 5), 1_000_000 / 60)
+
+    def test_ordinary_rates_still_use_the_annuity_formula(self):
+        r = 2.5 / 100 / 12
+        power = (1 + r) ** 84
+        self.assertEqual(monthly_loan_payment(1_000_000, 2.5, 7), 1_000_000 * r * power / (power - 1))
+
+    def test_same_threshold_as_the_website(self):
+        self.assertEqual(MIN_AMORTIZING_MONTHLY_RATE, 1e-9)
+        with open(os.path.join(ROOT, "lib", "calculator.ts"), encoding="utf-8") as f:
+            source = f.read()
+        self.assertIn("export const MIN_AMORTIZING_MONTHLY_RATE = 1e-9;", source)
+
+    def test_projection_with_a_tiny_rate_matches_zero_percent(self):
+        def run(rate):
+            d = copy.deepcopy(ORDER["params"])
+            d.update(leverageAmount=1_000_000, leverageRate=rate, leverageYears=5, leverageRecurYears=0)
+            p = BasicParams.from_dict(d)
+            p.isLeverageEnabled = True
+            return calculate_projection(p)
+
+        for tiny, zero in zip(run(1e-14), run(0)):
+            self.assertLess(abs(tiny["assets"] - zero["assets"]), 1, tiny["year"])
 
 
 if __name__ == "__main__":

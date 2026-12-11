@@ -187,13 +187,19 @@ def annual_to_monthly_rate(annual_pct: float) -> float:
     return (1 + annual_pct / 100) ** (1 / 12) - 1
 
 
+# 月利率低於這個數字時，本息攤還改用 0% 的算法（本金 ÷ 月數）。和 lib/calculator.ts 的 MIN_AMORTIZING_MONTHLY_RATE、
+# lib/montecarlo.ts 同一個數字。曾經的問題：利率小到 1 + r 在浮點數裡等於 1（例如 1e-14%）時，(1 + r) ** n - 1 是 0，
+# 這裡直接 ZeroDivisionError；再大一點則是 1 + r 被捨入，算出來差一成。年利率約 0.0000012%，輸入框打不出來。
+MIN_AMORTIZING_MONTHLY_RATE = 1e-9
+
+
 def monthly_loan_payment(principal: float, annual_rate_pct: float, years: int) -> float:
     if principal <= 0 or years <= 0:
         return 0.0
-    if annual_rate_pct <= 0:
-        return principal / (years * 12)
     r = annual_rate_pct / 100 / 12
     n = years * 12
+    if not r >= MIN_AMORTIZING_MONTHLY_RATE:  # 0%（或 NaN）、或小到年金公式會除以 0：只還本金
+        return principal / n
     power = (1 + r) ** n
     return principal * r * power / (power - 1)
 
@@ -324,7 +330,7 @@ def _remaining_loan_balance(principal, annual_rate_pct, total_years, years_paid)
     r = annual_rate_pct / 100 / 12
     n = total_years * 12
     paid = years_paid * 12
-    if r == 0:
+    if not r >= MIN_AMORTIZING_MONTHLY_RATE:  # 0% 或小到年金公式會除以 0
         return principal * (1 - paid / n)
     f1 = (1 + r) ** n
     f2 = (1 + r) ** paid
