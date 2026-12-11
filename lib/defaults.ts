@@ -42,6 +42,24 @@ export const DEFAULT_HOUSING_PARAMS: Readonly<HousingParams> = Object.freeze({
   graceYears: 0,
 });
 
+/**
+ * 1,000 種未來試算的預設設定。頁面的初始 state 與 tests/scenarios.test.ts 共用這一份
+ * （曾經是頁面裡的字面值，測試另外抄一份；頁面改了初始值，測試不會發現兩份不一樣）。
+ */
+export const DEFAULT_MC_PARAMS: Readonly<MCParams> = Object.freeze({
+  phase: "accumulation",
+  volatility: 15,
+  isScenarioEnabled: false,
+  scenarioId: "custom",
+  blackSwanYear: 5, // 滑桿最小值是 1；若為 0 會讓劇本靜默不生效
+  blackSwanDrop: 30,
+  isJumpEnabled: false,
+  jumpProbability: 5,
+  jumpImpact: 20,
+  isDynamic: false,
+  dynamicRatio: 20,
+});
+
 // ---------------------------------------------------------------------------
 // 百分比與年數欄位能輸入的範圍（含兩端）。
 //
@@ -116,9 +134,28 @@ export const GOAL_FIELD_RANGES = Object.freeze({
   targetYears: range(1, 80),
 });
 
-/** 把數字夾進範圍；不是有限數時回傳 fallback（載入劇本時，型別不對的欄位已經先換成預設值，這裡只是保險） */
+/**
+ * 人生事件：發生在第幾年（1 到計畫年數的上限）、收入中斷持續幾年（1～10，和事件設定的「持續」輸入框一樣）。
+ * 曾經的問題：載入劇本時只檢查是不是數字。第 0 年的事件，試算不會計入（第 0 年是現在），表格與提示框卻寫
+ * 「現在（第 0 年）買車：合計 0 元」還畫了標記；持續 50 年的收入中斷，輸入框顯示超過上限 10 的數字。
+ * 事件的年份輸入框也沒有上限，打 1e400 會存成 Infinity。
+ */
+export const EVENT_FIELD_RANGES = Object.freeze({
+  year: range(1, BASIC_FIELD_RANGES.investmentYears.max),
+  duration: range(1, 10),
+});
+
+/** 人生階段：每一段到第幾年結束（1～50，和人生階段的輸入框一樣） */
+export const LIFE_STAGE_RANGES = Object.freeze({
+  endYear: range(1, 50),
+});
+
+/**
+ * 把數字夾進範圍；不是數字（NaN）時回傳 fallback。正負無限大夾到上下限（輸入框打 1e400 時是 Infinity）。
+ * 載入劇本時，型別不對的欄位已經先換成預設值，這裡只是保險。
+ */
 export function clampToRange(value: number, { min, max }: FieldRange, fallback = min): number {
-  if (!Number.isFinite(value)) return fallback;
+  if (Number.isNaN(value)) return fallback;
   return Math.min(max, Math.max(min, value));
 }
 
@@ -129,4 +166,8 @@ export function newDefaultBasicParams(): BasicParams {
 
 export function newDefaultHousingParams(): HousingParams {
   return { ...DEFAULT_HOUSING_PARAMS };
+}
+
+export function newDefaultMcParams(): MCParams {
+  return { ...DEFAULT_MC_PARAMS };
 }

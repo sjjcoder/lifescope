@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { MAX_MONEY_INPUT } from "../lib/money.ts";
-import { expandedSliderMax, snapToRange } from "../lib/slider.ts";
+import { expandedSliderMax, initialSliderMax, snapToRange } from "../lib/slider.ts";
 
 // 曾經的問題：只有輸入框夾了金額上限；載入劇本帶進來的 1.5e308 讓滑桿上限 Math.ceil(v × 1.5) 變成 Infinity。
 describe("expandedSliderMax (how far the slider grows when a value is above its max)", () => {
@@ -30,6 +30,22 @@ describe("expandedSliderMax (how far the slider grows when a value is above its 
     assert.equal(expandedSliderMax(70, 80), 80);
     for (const value of [1e9, Number.POSITIVE_INFINITY, Number.NaN]) assert.equal(expandedSliderMax(value, 16), 16, String(value));
     assert.equal(expandedSliderMax(5, Number.NaN), 8, "上限不是數字時退回金額上限");
+  });
+});
+
+// 曾經的問題：滑桿第一次出現時上限一律是 max，只有之後「值改變」才放大。數字框打了 75 年（滑桿最大 50）後切到別的分頁再切回來，
+// 滑桿重新出現、值沒變，上限停在 50：數字框寫 75，滑桿卡在右端。
+describe("initialSliderMax (the slider's max when it first appears)", () => {
+  test("a value above the slider's max grows it right away, within the hard max", () => {
+    assert.equal(initialSliderMax(75, 50, 80), 80, "75 × 1.5 超過上限 80，放大到 80");
+    assert.equal(initialSliderMax(60, 50, 100), 90);
+    assert.equal(initialSliderMax(30_000_000, 1_000_000, 1e15), 45_000_000);
+  });
+
+  test("a value inside the slider's range keeps the slider's own max", () => {
+    assert.equal(initialSliderMax(30, 50, 80), 50);
+    assert.equal(initialSliderMax(50, 50, 80), 50);
+    assert.equal(initialSliderMax(-3, 10, 20), 10);
   });
 });
 

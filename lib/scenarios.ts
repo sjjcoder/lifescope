@@ -4,7 +4,9 @@ import {
   BASIC_FIELD_RANGES,
   DEFAULT_BASIC_PARAMS,
   DEFAULT_HOUSING_PARAMS,
+  EVENT_FIELD_RANGES,
   HOUSING_FIELD_RANGES,
+  LIFE_STAGE_RANGES,
   MC_FIELD_RANGES,
   clampToRange,
   type FieldRange,
@@ -301,19 +303,29 @@ function clampRangeFields<T extends object>(params: T, ranges: Readonly<Partial<
   return params;
 }
 
-/** 人生事件：沒有年份或金額（不是有限數）的事件丟掉；其他欄位缺了就用新增事件時的預設值。每個事件都是新物件。 */
+/**
+ * 人生事件：沒有年份或金額（不是有限數）的事件丟掉；其他欄位缺了就用新增事件時的預設值。每個事件都是新物件。
+ * 年份與持續年數換成整數、夾進 EVENT_FIELD_RANGES（第 1～50 年、持續 1～10 年，和事件設定的輸入框一樣）。
+ * 換成整數的方法依試算引擎的規則（calculator.ts 的 isEventActiveInYear）：收入中斷算的是 [年份, 年份 + 持續) 之間的每一個整數年，
+ * 所以開始年無條件進位、持續年數用「結束年（進位）減開始年」，第 1 年以前開始的收入中斷從第 1 年算起，
+ * 這幾種存檔載入後算的年份和以前一樣。會改變結果的只有以前算不到的事件：第 0 年或非整數年份的單次事件
+ * （引擎比對 e.year === 年，永遠對不上）會算在進位後、至少第 1 年；第 50 年以後的事件落在第 50 年；持續超過 10 年的收入中斷只算 10 年。
+ */
 function toLoadedEvents(value: unknown): CustomEvent[] {
   if (!Array.isArray(value)) return [];
   const events: CustomEvent[] = [];
   for (const item of value) {
     const e = asRecord(item);
     if (!isFiniteNumber(e.year) || !isFiniteNumber(e.amount)) continue;
+    const duration = isFiniteNumber(e.duration) && e.duration >= 1 ? e.duration : 1;
+    const start = clampToRange(Math.ceil(e.year), EVENT_FIELD_RANGES.year);
+    const end = Math.ceil(e.year + duration); // 第一個不算的年
     events.push({
-      year: e.year,
+      year: start,
       name: typeof e.name === 'string' ? e.name : '',
       amount: clampMoneyInput(e.amount),
       type: e.type === 'interruption' ? 'interruption' : 'one-time',
-      duration: isFiniteNumber(e.duration) && e.duration >= 1 ? e.duration : 1,
+      duration: clampToRange(end - start, EVENT_FIELD_RANGES.duration),
       isInsurable: e.isInsurable === true,
     });
   }
@@ -329,6 +341,10 @@ export function toLoadedBasicParams(saved: unknown): BasicParams {
   const params = pickKnownFields<BasicParams>(DEFAULT_BASIC_PARAMS, saved, LEGACY_MISSING_BASIC);
   params.customEvents = toLoadedEvents(asRecord(saved).customEvents);
   if (!hasOwn(asRecord(saved), "isEventsEnabled") && params.customEvents.length > 0) params.isEventsEnabled = true;
+  // 曾經的問題（夾範圍時帶進來的）：試算引擎把「借款年限 0」當成沒有借款（calculator.ts、montecarlo.ts 都是），
+  // 可是年限的範圍是 1～40，夾範圍會把 0 變成 1，「借 100 萬、年限 0」（等於沒借）的劇本載入後變成一筆 1 年期的借款，
+  // 頁面還依借款金額打開槓桿開關。所以夾之前先照引擎的意思，把這種劇本的借款金額設成 0。
+  if ((params.leverageYears ?? 0) <= 0) params.leverageAmount = 0;
   return clampRangeFields(clampMoneyFields(params, BASIC_MONEY_FIELDS), BASIC_FIELD_RANGES);
 }
 
@@ -361,14 +377,17 @@ export function toLoadedMcParams(current: MCParams, saved: unknown): MCParams {
   );
 }
 
-/** 劇本的人生階段：剛好 3 段、每段的年份是有限數、人數是 FAMILY_MULTIPLIERS 有的值才採用；否則回傳 null（維持畫面上的設定）。 */
+/**
+ * 劇本的人生階段：剛好 3 段、每段的年份是有限數、人數是 FAMILY_MULTIPLIERS 有的值才採用；否則回傳 null（維持畫面上的設定）。
+ * 結束年夾在 LIFE_STAGE_RANGES（1～50，和人生階段的輸入框一樣）；計畫最多 50 年，超過 50 的結束年載入後算出來一樣。
+ */
 export function toLoadedLifeStages(saved: unknown): LifeStage[] | null {
   if (!Array.isArray(saved) || saved.length !== 3) return null;
   const stages: LifeStage[] = [];
   for (const item of saved) {
     const s = asRecord(item);
     if (!isFiniteNumber(s.endYear) || !isFiniteNumber(s.familySize) || !(s.familySize in FAMILY_MULTIPLIERS)) return null;
-    stages.push({ endYear: s.endYear, familySize: s.familySize });
+    stages.push({ endYear: clampToRange(s.endYear, LIFE_STAGE_RANGES.endYear), familySize: s.familySize });
   }
   return stages;
 }

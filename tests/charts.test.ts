@@ -18,7 +18,10 @@ import { DEFAULT_BASIC_PARAMS } from "../lib/defaults.ts";
 import { fakeCanvas } from "./fakeCanvas.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
+// Windows 上 git 可能把換行換成 CRLF（core.autocrlf），一律換回 LF，下面用 "\n" 找原始碼的檢查才不會失敗
+const read = (path: string) => readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
+// 拿掉單行註解與區塊註解（含 JSX 裡的註解），檢查原始碼時不會被註解裡的字騙過
+const stripComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 const CHART_DIR = "components/charts";
 const chartFiles = readdirSync(join(ROOT, CHART_DIR)).filter((name) => name.endsWith(".tsx"));
 
@@ -181,27 +184,42 @@ describe("chart components", () => {
   });
 
   // 曾經的問題：資料 effect 的相依只要少列一個（例如寫成 [hooks]），那個值改變時圖就不會重畫——換了數字、圖還是舊的。
-  // React 的 effect 在 node 裡跑不起來，所以讀原始碼：effect 裡讀到的每一個元件裡的值，都要列在相依裡（和 react-hooks/exhaustive-deps 同一條規則）。
+  // 主要的防線是 ESLint 的 react-hooks/exhaustive-deps（eslint.config.mjs 設成 error，看的是語法樹、涵蓋每一個 hook）。
+  // 這裡是 npm test 也擋得住的第二道：React 的 effect 在 node 裡跑不起來，所以讀原始碼（先拿掉註解），
+  // 確認資料 effect 一定會呼叫 applyChart、而且 effect 讀到的每一個元件裡的值都列在相依裡。
+  // 元件裡的值（props、useMemo、useState）從元件本身讀出來，不手寫清單：之後加了新的 prop 也會被檢查到。
   // effect 做的事（換 chart.data、呼叫 update）由下面的「chart lifecycle」用真的 Chart.js 驗證。
   test("the data effect re-runs whenever anything it draws changes", () => {
-    const source = read(`${CHART_DIR}/ChartCanvas.tsx`);
+    const source = stripComments(read(`${CHART_DIR}/ChartCanvas.tsx`));
     const marker = source.indexOf("latestRef.current = { model, datasets, markers: markerList };");
     assert.ok(marker >= 0, "資料 effect");
     const start = source.lastIndexOf("useEffect(() => {", marker);
     const close = source.indexOf("}, [", marker);
-    const body = source.slice(start, close);
-    assert.match(body, /applyChart\(chartRef\.current, latestRef\.current, hooks\)/);
+    const body = source.slice(start + "useEffect(() => {".length, close);
+    // 一定呼叫：不能提早 return，也不能換成別的條件（例如 if (!chartRef.current)）
+    assert.doesNotMatch(body, /\breturn\b/, "資料 effect 裡不能提早 return");
+    assert.match(body, /^\s*latestRef\.current = \{ model, datasets, markers: markerList \};\s*if \(chartRef\.current\) applyChart\(chartRef\.current, latestRef\.current, hooks\);\s*$/);
     const deps = source
       .slice(close + "}, [".length, source.indexOf("]);", close))
       .split(",")
       .map((d) => d.trim())
       .filter(Boolean)
       .sort();
-    // 元件裡會變的值：props、useMemo、state（ref 的 .current 不算）
-    const candidates = ["model", "datasets", "legend", "heightClass", "markers", "onMarkerClick", "extraHint", "markerList", "hooks", "tip", "layout"];
+    // 元件裡會變的值：props（函式參數的解構）、useMemo、useState 的值（ref 的 .current 不算）
+    const signature = source.slice(source.indexOf("export default function ChartCanvas"), source.indexOf("}: {", source.indexOf("export default function ChartCanvas")));
+    const props = [...signature.slice(signature.indexOf("({") + 2).matchAll(/(\w+)\s*,?/g)].map((m) => m[1]);
+    const memos = [...source.matchAll(/const (\w+) = useMemo/g)].map((m) => m[1]);
+    const states = [...source.matchAll(/const \[(\w+), set\w+\] = useState/g)].map((m) => m[1]);
+    const candidates = [...props, ...memos, ...states];
+    for (const name of ["model", "datasets", "legend", "markers", "markerList", "hooks", "tip", "layout"]) assert.ok(candidates.includes(name), `讀不到元件裡的 ${name}`);
     const used = candidates.filter((name) => new RegExp(`(?<![.\\w])${name}\\b(?!\\s*:)`).test(body)).sort();
     assert.deepEqual(deps, used, "相依要剛好是 effect 讀到的值");
     assert.deepEqual(used, ["datasets", "hooks", "markerList", "model"]);
+  });
+
+  test("eslint treats a missing hook dependency as an error, not a warning", () => {
+    const config = read("eslint.config.mjs");
+    assert.match(config, /"react-hooks\/exhaustive-deps":\s*"error"/);
   });
 
   test("each chart builds one model and hands the same model's table to ChartOrTable", () => {

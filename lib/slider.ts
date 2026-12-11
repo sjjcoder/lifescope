@@ -19,6 +19,15 @@ export function expandedSliderMax(value: number, hardMax: number = MAX_MONEY_INP
   return Math.min(limit, Math.ceil(capped * 1.5));
 }
 
+/**
+ * 滑桿第一次出現時的上限：值沒超過滑桿的最大值就是 max，超過就照 expandedSliderMax 放大。
+ * 曾經的問題：一開始一律用 max，之後只有「值改變」時才放大。比較年數在數字框打 75（滑桿最大 50）後切到別的分頁再切回來，
+ * 或先載入劇本再打開那個分頁，滑桿重新出現時值沒有改變，上限停在 50：數字框寫 75，滑桿卻卡在右端的 50。
+ */
+export function initialSliderMax(value: number, max: number, hardMax: number = MAX_MONEY_INPUT): number {
+  return value > max ? expandedSliderMax(value, hardMax) : max;
+}
+
 /** step 的小數位數（0.1 → 1），用來消掉 0.1 + 0.2 這類浮點誤差 */
 function decimalsOf(n: number): number {
   const text = String(n);

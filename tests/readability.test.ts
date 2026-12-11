@@ -10,7 +10,8 @@ import * as labels from "../lib/labels.ts";
 import { BASIC_FIELD_RANGES, GOAL_FIELD_RANGES, HOUSING_FIELD_RANGES, MC_FIELD_RANGES, type FieldRange } from "../lib/defaults.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
+// Windows 上 git 可能把換行換成 CRLF（core.autocrlf），一律換回 LF，下面用 "\n" 找原始碼的檢查才不會失敗
+const read = (path: string) => readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
 
 /** 易讀標準 §3 的句長：標點也算一個字，空白不算；emoji 算一個字。 */
 function sentenceLength(sentence: string): number {
@@ -245,8 +246,14 @@ describe("money inputs have an upper limit", () => {
         continue;
       }
       assert.notEqual(attrs.hardMax, "MAX_MONEY_INPUT", `${where} 不是金額，不能用金額上限`);
-      // 上限跟著別的欄位變（第一次大跌在第幾年 ≤ 計畫年數）：數字框上限和滑桿最大值一樣
-      if (attrs.hardMax === attrs.max) continue;
+      // 唯一上限跟著別的欄位變的滑桿：第一次大跌在第幾年 ≤ 計畫年數，數字框上限和滑桿最大值一樣。
+      // 只放行這一個（曾經寫成「hardMax 等於 max 就跳過」，任何滑桿寫 max={50} hardMax={50} 都能繞過下面的檢查）
+      if (attrs.id === "blackSwanYear") {
+        assert.equal(attrs.max, "basicParams.investmentYears", where);
+        assert.equal(attrs.hardMax, "basicParams.investmentYears", where);
+        assert.equal(Number(attrs.min), MC_FIELD_RANGES.blackSwanYear.min, where);
+        continue;
+      }
       const m = attrs.hardMax.match(/^(\w+_FIELD_RANGES)\.(\w+)\.max$/);
       assert.ok(m, `${where} 的 hardMax 要取自 lib/defaults.ts 的範圍表：${attrs.hardMax}`);
       assert.equal(m[2], attrs.id, `${where} 用了別的欄位的範圍`);
@@ -255,6 +262,32 @@ describe("money inputs have an upper limit", () => {
       assert.equal(Number(attrs.min), range.min, `${where} 滑桿的最小值要和範圍表一樣（數字框和載入劇本用同一個下限）`);
       if (/^-?[\d.]+$/.test(attrs.max)) assert.ok(range.max >= Number(attrs.max), `${where} 的上限比滑桿的最大值還小`);
     }
+  });
+
+  // 曾經的問題：滑桿第一次出現時上限一律是 max；切回分頁、先載入劇本再打開分頁時，數字框寫 75、滑桿卡在 50
+  test("a slider that first appears with a value above its max grows right away", () => {
+    const source = read("components/simulator/SimulatorInputs.tsx");
+    assert.match(source, /const \[currentMax, setCurrentMax\] = useState\(\(\) => initialSliderMax\(value, max, hardMax\)\);/);
+  });
+
+  // 曾經的問題：事件年份只有 Math.max(1, …)，沒有上限也不檢查是不是有限數；人生階段的結束年打了不是數字會變成 NaN
+  test("life event years, durations and life stage end years use the same ranges as loading", () => {
+    const basic = read("components/simulator/BasicTab.tsx");
+    assert.match(basic, /year: clampToRange\(Math\.ceil\(Number\(e\.target\.value\)\), EVENT_FIELD_RANGES\.year\)/);
+    assert.match(basic, /duration: clampToRange\(Math\.ceil\(Number\(e\.target\.value\)\), EVENT_FIELD_RANGES\.duration\)/);
+    assert.match(basic, /min=\{EVENT_FIELD_RANGES\.year\.min\}\s*max=\{EVENT_FIELD_RANGES\.year\.max\}/);
+    assert.match(basic, /min=\{EVENT_FIELD_RANGES\.duration\.min\}\s*max=\{EVENT_FIELD_RANGES\.duration\.max\}/);
+    assert.doesNotMatch(basic, /Math\.max\(1, Number\(e\.target\.value\)\)/);
+    const page = read("app/simulator/page.tsx");
+    assert.match(page, /endYear: clampToRange\(Number\(e\.target\.value\), LIFE_STAGE_RANGES\.endYear\)/);
+    assert.match(page, /min=\{LIFE_STAGE_RANGES\.endYear\.min\} max=\{LIFE_STAGE_RANGES\.endYear\.max\}/);
+  });
+
+  // 曾經的問題：1,000 種未來試算的初始值寫在頁面裡，tests/scenarios.test.ts 另外抄一份；頁面改了，測試不會發現
+  test("the Monte Carlo defaults come from lib/defaults.ts", () => {
+    const page = read("app/simulator/page.tsx");
+    assert.match(page, /useState<MCParams>\(newDefaultMcParams\)/);
+    assert.doesNotMatch(page, /volatility: 15,/);
   });
 
   test("the number boxes without a slider take their range from the same table", () => {

@@ -2,7 +2,7 @@
 
 import React, { useId, useState } from "react";
 import { formatMoneyReading } from "@/lib/money";
-import { expandedSliderMax, snapToRange } from "@/lib/slider";
+import { expandedSliderMax, initialSliderMax, snapToRange } from "@/lib/slider";
 import {
   formatNumber,
   getDecimalPlaces,
@@ -156,7 +156,8 @@ export function SliderInput({
   hint?: string;
 }) {
   const [localValue, setLocalValue] = useState(value);
-  const [currentMax, setCurrentMax] = useState(max);
+  // 第一次出現時值就超過滑桿最大值（切換分頁回來、先載入劇本再打開分頁），滑桿也要放大（lib/slider.ts 的 initialSliderMax）
+  const [currentMax, setCurrentMax] = useState(() => initialSliderMax(value, max, hardMax));
   const [prevValue, setPrevValue] = useState(value);
   const [prevMax, setPrevMax] = useState(max);
   // 數字框打字途中的值（還沒送出）；null 代表沒有在打字，讀數就顯示目前的值
