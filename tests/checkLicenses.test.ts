@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import {
   FONT_NOTICES,
   IMAGE_IMPORT,
+  LICENSE_TEXT_BEGIN,
+  LICENSE_TEXT_END,
   SHIPPED_DEV_PACKAGES,
   excludedReason,
   findGoogleFonts,
@@ -322,13 +324,19 @@ describe("self-hosted fonts in the notices", () => {
   test("licenses/OFL-1.1.txt is the OFL 1.1 text only, after a line saying where it came from", () => {
     const lines = OFL.replace(/\r\n/g, "\n").split("\n");
     assert.equal(lines[0], "SIL Open Font License 1.1 全文，取自官方發布文字；字型著作權見第三方授權聲明（public/third-party-notices.txt）。");
-    const body = licenseBody(OFL);
+    const body = licenseBody(OFL)!;
     assert.ok(body.startsWith("SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007\n"), body.slice(0, 80));
     assert.ok(body.endsWith("OTHER DEALINGS IN THE FONT SOFTWARE."), "到 DISCLAIMER 結尾為止");
     for (const part of ["PREAMBLE", "DEFINITIONS", "PERMISSION & CONDITIONS", "TERMINATION", "DISCLAIMER"]) assert.ok(body.includes(`\n${part}\n`), part);
-    // 只有 OFL 本文：來源檔（fontTools 的 LICENSE.external）裡其他字型的著作權與其他授權都沒有帶進來
-    assert.doesNotMatch(body, /Iosevka|Elsevier|Copyright \(c\)|=====/);
-    assert.equal(body.match(/SIL OPEN FONT LICENSE/g)?.length, 1);
+    // 只有 OFL 本文：來源檔（fontTools 的 LICENSE.external）裡其他字型的著作權與其他授權都沒有帶進來——整個檔案都沒有，不只標記之間
+    assert.doesNotMatch(OFL, /Iosevka|Elsevier|Copyright \(c\)|=====/);
+    assert.equal(OFL.match(/SIL OPEN FONT LICENSE/g)?.length, 1);
+    // 整個檔案就是：兩行出處說明、一個空行、開始標記、本文、結束標記（檔尾的空行不算）
+    const trimmed = lines.slice(0, lines.length - (lines[lines.length - 1] === "" ? 1 : 0));
+    assert.equal(trimmed[2], "");
+    assert.equal(trimmed[3], LICENSE_TEXT_BEGIN);
+    assert.equal(trimmed[trimmed.length - 1], LICENSE_TEXT_END);
+    assert.equal(trimmed.slice(4, -1).join("\n"), body);
   });
 
   test("licenses/ is kept in git and is not served as a site file", () => {
@@ -339,6 +347,59 @@ describe("self-hosted fonts in the notices", () => {
     for (const pattern of ignored) assert.doesNotMatch(pattern, /^\/?licenses\b|^\*\.txt$|^\*$/, `.gitignore 的 ${pattern} 會把 licenses/ 擋在版控外`);
     // 網站只送 public/ 與建置產物；全文透過 public/third-party-notices.txt 公開
     assert.ok(!readdirSync(join(ROOT, "public")).includes("licenses"));
+  });
+
+  // 曾經的問題：licenseBody 一律丟掉第一個空行之前的文字。放進沒有出處說明、直接是官方原文的授權檔時，
+  // 授權的標題與版本行被截掉，聲明檔與檢查用的是同一份截過的文字，檢查照樣通過。現在只取兩行標記之間的文字。
+  test("licenseBody takes exactly the text between the markers, whatever comes before it", () => {
+    const body = "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007\n\nPREAMBLE\nThe goals…\n\nDISCLAIMER\nNo warranty.";
+    const wrapped = (before: string, after = "") => `${before}${LICENSE_TEXT_BEGIN}\n${body}\n${LICENSE_TEXT_END}\n${after}`;
+    // 前面有好幾段文字（有空行、甚至提到授權名稱），後面也有文字
+    const preface = "出處說明第一行\n\n第二段：本檔是 SIL OPEN FONT LICENSE 的全文。\n\n";
+    assert.equal(licenseBody(wrapped(preface, "\n檔尾說明\n")), body);
+    // 前面什麼都沒有
+    assert.equal(licenseBody(wrapped("")), body, "沒有說明時也不能截掉標題");
+    // 本文前後的空行不算本文；Windows 換行、檔頭 BOM、標記行尾的空白都照樣認得
+    assert.equal(licenseBody(`${LICENSE_TEXT_BEGIN}\n\n\n${body}\n\n${LICENSE_TEXT_END}`), body);
+    assert.equal(licenseBody(`\uFEFF${wrapped(preface)}`.replace(/\n/g, "\r\n")), body);
+    assert.equal(licenseBody(`${LICENSE_TEXT_BEGIN}  \n${body}\n${LICENSE_TEXT_END}\t`), body);
+    // 沒有標記、只有一個、順序相反、重複、或標記不是獨占一行：不猜，回傳 null
+    assert.equal(licenseBody(body), null);
+    assert.equal(licenseBody(`${LICENSE_TEXT_BEGIN}\n${body}`), null);
+    assert.equal(licenseBody(`${LICENSE_TEXT_END}\n${body}\n${LICENSE_TEXT_BEGIN}`), null);
+    assert.equal(licenseBody(wrapped(wrapped(""))), null);
+    assert.equal(licenseBody(`見 ${LICENSE_TEXT_BEGIN}\n${body}\n${LICENSE_TEXT_END}`), null);
+    assert.equal(licenseBody(`${LICENSE_TEXT_BEGIN}\n\n${LICENSE_TEXT_END}`), null, "標記之間沒有本文");
+    // repo 裡的 OFL 檔：標記各一次
+    assert.equal(OFL.split(/\r?\n/).filter((line) => line === LICENSE_TEXT_BEGIN).length, 1);
+    assert.equal(OFL.split(/\r?\n/).filter((line) => line === LICENSE_TEXT_END).length, 1);
+  });
+
+  // 曾經的問題：用沒有錨定行首的 indexOf 找標題，下一段的開頭要剛好是 80 個「-」加標題。分隔線少畫時兩段併在一起，
+  // 前一種字型可以借到後一種字型的授權全文而通過。現在標題要整行相符，段落到下一個「套件：」或「字型：」標題行為止。
+  test("font sections are found by whole heading lines and end at the next heading, with or without a divider", () => {
+    const fontA = { ...inter, family: "Alpha", copyright: "Copyright Alpha Authors" };
+    const fontB = { ...inter, family: "Beta", copyright: "Copyright Beta Authors" };
+    const fonts = [fontA, fontB];
+    const body = licenseBody(OFL)!;
+    const section = (font: typeof inter, withLicense: boolean) =>
+      `${fontNoticeHeading(font)}\n授權：OFL-1.1\n\n${font.copyright}\n\n${withLicense ? body : "（全文略）"}\n`;
+    // Alpha 沒有附全文，緊接著（沒有分隔線）是有全文的 Beta：Alpha 不能借到 Beta 的全文
+    const noDivider = `${section(fontA, false)}${section(fontB, true)}`;
+    assert.deepEqual(fontNoticeProblems(noDivider, ["Alpha", "Beta"], readOfl, fonts), ["public/third-party-notices.txt 的 Alpha 沒有附 OFL-1.1 授權全文"]);
+    // 兩段都有全文時，有沒有分隔線都通過
+    const both = `${section(fontA, true)}${section(fontB, true)}`;
+    assert.deepEqual(fontNoticeProblems(both, ["Alpha", "Beta"], readOfl, fonts), []);
+    assert.deepEqual(fontNoticeProblems(both.replace(/\n授權：/g, `\n${"-".repeat(10)}\n授權：`), ["Alpha", "Beta"], readOfl, fonts), []);
+    // 標題不在行首（夾在句子裡）不算列出來
+    const inline = `說明：下面不會列「${fontNoticeHeading(fontA)}」\n${fontA.copyright}\n${body}\n`;
+    assert.deepEqual(fontNoticeProblems(inline, ["Alpha"], readOfl, fonts), ["public/third-party-notices.txt 沒有列到字型：Alpha"]);
+    // 同一種字型列兩次
+    assert.match(fontNoticeProblems(`${section(fontA, true)}${section(fontA, true)}`, ["Alpha"], readOfl, fonts).join(), /Alpha 列了 2 次/);
+    // 授權檔沒有標記：說清楚要怎麼改，不會用截過的文字比對
+    assert.match(fontNoticeProblems(both, ["Alpha"], () => body, fonts).join(), /要用「----- BEGIN LICENSE TEXT -----」與「----- END LICENSE TEXT -----」/);
+    // 檔頭有 BOM 時，第一行的標題也認得
+    assert.deepEqual(fontNoticeProblems(`\uFEFF${both}`, ["Alpha", "Beta"], readOfl, fonts), []);
   });
 
   test("findGoogleFonts lists the next/font/google families the site imports", () => {

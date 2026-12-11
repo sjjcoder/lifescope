@@ -146,9 +146,10 @@ REJECTED = [
     ("volatility is an object", {"volatility": {}}),
     ("monthlyWithdrawal is an array", {"monthlyWithdrawal": [1]}),
     ("dynamicRatio is a boolean", {"dynamicRatio": False}),
-    # (1 + r) ** months == 1.0 → ZeroDivisionError in _monthly_loan_payment
-    ("loan rate too small to amortize", {"volatility": 0, "leverageAmount": 1_000_000, "leverageRate": 1e-14,
-                                         "leverageYears": 5}),
+    # 曾經有一項「loan rate too small to amortize」（leverageRate 1e-14：(1 + r) ** months == 1.0，
+    # Lambda 的 _monthly_loan_payment 會 ZeroDivisionError），要求 TS 版也丟錯。2026-12 起網站的三個引擎
+    # （lib/calculator.ts、lib/montecarlo.ts、backend/report/engine.py）對月利率低於 1e-9 一律改用 0% 的算法（本金 ÷ 月數），
+    # 不再拒絕；舊 Lambda 網站已不用、照舊會拒絕，所以這一項不再比對（tests/montecarlo.test.ts 另外驗證新的規則）。
 ]
 
 STATISTICAL = [

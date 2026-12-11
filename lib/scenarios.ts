@@ -305,27 +305,51 @@ function clampRangeFields<T extends object>(params: T, ranges: Readonly<Partial<
 
 /**
  * 人生事件：沒有年份或金額（不是有限數）的事件丟掉；其他欄位缺了就用新增事件時的預設值。每個事件都是新物件。
- * 年份與持續年數換成整數、夾進 EVENT_FIELD_RANGES（第 1～50 年、持續 1～10 年，和事件設定的輸入框一樣）。
- * 換成整數的方法依試算引擎的規則（calculator.ts 的 isEventActiveInYear）：收入中斷算的是 [年份, 年份 + 持續) 之間的每一個整數年，
- * 所以開始年無條件進位、持續年數用「結束年（進位）減開始年」，第 1 年以前開始的收入中斷從第 1 年算起，
- * 這幾種存檔載入後算的年份和以前一樣。會改變結果的只有以前算不到的事件：第 0 年或非整數年份的單次事件
- * （引擎比對 e.year === 年，永遠對不上）會算在進位後、至少第 1 年；第 50 年以後的事件落在第 50 年；持續超過 10 年的收入中斷只算 10 年。
+ * 年份與持續年數換成整數、放進 EVENT_FIELD_RANGES（第 1～50 年、持續 1～10 年，和事件設定的輸入框一樣）。
+ *
+ * 試算引擎算的年份（calculator.ts 的 isEventActiveInYear）：收入中斷是 [年份, 年份 + 持續) 之間的每一個整數年，
+ * 單次事件是年份那一年。所以先算出「第一個算到的年」（年份無條件進位）與「最後一個算到的年」，再放進範圍：
+ * - 第 1 年以前的部分引擎本來就不算（年從 1 開始），去掉，持續年數跟著變短，算出來和以前一樣；
+ * - 整段在第 1 年以前就結束的收入中斷，引擎從來沒算到，直接丟掉（放到第 1 年會讓它「復活」）；
+ * - 第 50 年以後才開始的事件，整段往前移到第 50 年開始，長度不變（不能因為開始年被往前夾，就把持續年數加長）；
+ * - 持續年數最多 10 年。
+ * 輸入框打得出來的事件（第 1～50 年、持續 1～10 年的整數）載入後一個字都不變。
+ * 會改變結果的只有以前算不到或超出範圍的事件：第 0 年或非整數年份的單次事件（引擎比對 e.year === 年，永遠對不上）
+ * 算在進位後、至少第 1 年；第 50 年以後的事件移到第 50 年；持續超過 10 年的只算 10 年。
+ *
+ * 曾經的問題（上一版的換算）：持續年數用「結束年減掉被夾過的開始年」，第 55 年、持續 2 年變成第 50 年、持續 7 年
+ * （提早退休的 100 年試算多扣 5 年，輸入框也顯示 7 年）；整段在第 1 年以前的收入中斷被夾成第 1 年、持續 1 年，憑空多扣一年。
  */
 function toLoadedEvents(value: unknown): CustomEvent[] {
   if (!Array.isArray(value)) return [];
+  const { min, max } = EVENT_FIELD_RANGES.year;
   const events: CustomEvent[] = [];
   for (const item of value) {
     const e = asRecord(item);
     if (!isFiniteNumber(e.year) || !isFiniteNumber(e.amount)) continue;
+    const type = e.type === 'interruption' ? 'interruption' : 'one-time';
     const duration = isFiniteNumber(e.duration) && e.duration >= 1 ? e.duration : 1;
-    const start = clampToRange(Math.ceil(e.year), EVENT_FIELD_RANGES.year);
-    const end = Math.ceil(e.year + duration); // 第一個不算的年
+    const first = Math.ceil(e.year); // 第一個算到的年
+    const last = type === 'interruption' ? Math.ceil(e.year + duration) - 1 : first; // 最後一個算到的年
+    if (type === 'interruption' && last < min) continue; // 整段在第 1 年以前：引擎從來沒算到
+    let start: number;
+    let years: number;
+    if (first > max) {
+      start = max; // 整段往前移，長度不變
+      years = last - first + 1;
+    } else if (first < min) {
+      start = min; // 第 1 年以前的部分去掉
+      years = last - min + 1;
+    } else {
+      start = first;
+      years = last - first + 1;
+    }
     events.push({
       year: start,
       name: typeof e.name === 'string' ? e.name : '',
       amount: clampMoneyInput(e.amount),
-      type: e.type === 'interruption' ? 'interruption' : 'one-time',
-      duration: clampToRange(end - start, EVENT_FIELD_RANGES.duration),
+      type,
+      duration: clampToRange(years, EVENT_FIELD_RANGES.duration),
       isInsurable: e.isInsurable === true,
     });
   }

@@ -15,7 +15,7 @@
 // 這個檔案只能用「可抹除」的 TypeScript 語法（不用 enum、namespace、參數屬性），
 // 讓 Node 24 可以直接 `node --test` 載入；匯入路徑因此帶 .ts 副檔名。
 
-import { FAMILY_MULTIPLIERS, annualToMonthlyRate } from "./calculator.ts";
+import { FAMILY_MULTIPLIERS, MIN_AMORTIZING_MONTHLY_RATE, annualToMonthlyRate } from "./calculator.ts";
 
 export const DEFAULT_NUM_SIMULATIONS = 1000;
 export const MAX_NUM_SIMULATIONS = 200_000;
@@ -177,18 +177,20 @@ function buildCrashMap(data: Payload, years: number): Map<number, number> {
   return crashMap;
 }
 
-/** 等額本息（名目年利率 / 12，與台灣銀行牌告一致）。annualRate 是小數（0.025），不是百分比。 */
+/**
+ * 等額本息（名目年利率 / 12，與台灣銀行牌告一致）。annualRate 是小數（0.025），不是百分比。
+ * 月利率 0%，或小到年金公式算不出正常結果（低於 MIN_AMORTIZING_MONTHLY_RATE）時只還本金，和 calculator.ts、
+ * backend/report/engine.py 同一個規則。
+ * 曾經的問題：利率小到 (1+r)^n 在浮點數裡等於 1（例如 1e-14%）時丟錯（比照舊的 Python Lambda 的 ZeroDivisionError），
+ * 複利試算卻算得出來（Infinity），三邊不一致；信貸利率的下限改成 0% 以後，手改過的劇本就能帶進這種利率。
+ * 舊 Lambda（backend/monte_carlo，網站已不用）照舊會拒絕，scripts/mc_parity.py 不再比對這一項。
+ */
 function monthlyLoanPayment(principal: number, annualRate: number, years: number): number {
   if (principal <= 0 || years <= 0) return 0;
   const months = years * 12;
-  if (annualRate <= 0) return principal / months;
   const r = annualRate / 12;
+  if (!(r >= MIN_AMORTIZING_MONTHLY_RATE)) return principal / months;
   const factor = (1 + r) ** months;
-  if (factor - 1 === 0) {
-    // 利率小到 (1+r)^n 在浮點數裡等於 1（例如 1e-14%）：Python 這裡會 ZeroDivisionError、Lambda 回錯誤。
-    // 照樣拒絕，不要讓 Infinity 一路算成 NaN。
-    throw new SimulationInputError("leverageRate is too small to amortize");
-  }
   return (principal * r * factor) / (factor - 1);
 }
 

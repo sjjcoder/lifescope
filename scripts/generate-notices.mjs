@@ -16,6 +16,8 @@ import { fileURLToPath } from "node:url";
 
 import {
   FONT_NOTICES,
+  LICENSE_TEXT_BEGIN,
+  LICENSE_TEXT_END,
   LICENSE_TEXT_FILES,
   NOTICES_FILE,
   findGoogleFonts,
@@ -115,7 +117,9 @@ export function renderNotices(packages, readTexts, fonts = []) {
   // 自託管的字型：標題用「字型：」開頭（不是「套件：」），check-licenses 的 noticesProblems 只比對 npm 套件
   for (const { font, licenseText } of fonts) {
     lines.push("", RULE, fontNoticeHeading(font), `授權：${font.license}`, `網址：${font.homepage}`, RULE, "");
-    lines.push(font.copyright, "", licenseBody(licenseText));
+    const body = licenseBody(licenseText);
+    if (body === null) throw new Error(`${font.license} 的授權檔沒有用 ${LICENSE_TEXT_BEGIN}／${LICENSE_TEXT_END} 把本文包起來`);
+    lines.push(font.copyright, "", body);
   }
   // 開頭加 BOM：靜態檔沒有標明編碼時，瀏覽器也會用 UTF-8 顯示中文
   return `﻿${lines.join("\n")}\n`;
@@ -147,6 +151,11 @@ function main() {
     const licenseText = readLicenseText(font.license, ROOT);
     if (licenseText === null) {
       console.error(`找不到 ${font.license} 的授權全文（${LICENSE_TEXT_FILES[font.license] ?? "LICENSE_TEXT_FILES 沒有這個授權"}）。`);
+      process.exitCode = 1;
+      return;
+    }
+    if (licenseBody(licenseText) === null) {
+      console.error(`${LICENSE_TEXT_FILES[font.license]} 要用「${LICENSE_TEXT_BEGIN}」與「${LICENSE_TEXT_END}」兩行（各一次）把授權本文包起來。`);
       process.exitCode = 1;
       return;
     }

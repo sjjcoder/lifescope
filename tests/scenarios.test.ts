@@ -7,7 +7,7 @@ import { beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { BasicParams, CustomEvent, MCParams } from "../lib/calculator.ts";
-import { calculateProjection } from "../lib/calculator.ts";
+import { calculateFIREAge, calculateProjection } from "../lib/calculator.ts";
 import {
   BASIC_FIELD_RANGES,
   DEFAULT_BASIC_PARAMS,
@@ -460,7 +460,47 @@ describe("loading a saved scenario (toLoaded*)", () => {
       assert.ok(Number.isInteger(e.year) && e.year >= EVENT_FIELD_RANGES.year.min && e.year <= EVENT_FIELD_RANGES.year.max, `${e.name} 年份 ${e.year}`);
       assert.ok(Number.isInteger(e.duration) && e.duration! >= 1 && e.duration! <= EVENT_FIELD_RANGES.duration.max, `${e.name} 持續 ${e.duration}`);
     }
-    assert.deepEqual(loaded.map((e) => [e.year, e.duration]), [[1, 1], [50, 10], [3, 10], [3, 1], [5, 3]]);
+    // 很遠（第 1e9 年、持續 3 年）：整段往前移到第 50 年，長度照舊是 3 年（曾經被寫成 [50, 10]：把超過 50 的年數灌進持續年數）
+    assert.deepEqual(loaded.map((e) => [e.year, e.duration]), [[1, 1], [50, 3], [3, 10], [3, 1], [5, 3]]);
+  });
+
+  // 曾經的問題：持續年數用「結束年減掉被夾過的開始年」。第 55 年、持續 2 年變成第 50 年、持續 7 年，
+  // 提早退休的 100 年試算多扣 5 年，「持續幾年」的輸入框也顯示 7。單次事件的持續年數也被灌大。
+  test("an event after year 50 moves to year 50 without getting longer", () => {
+    const loaded = toLoadedBasicParams({
+      customEvents: [
+        { year: 55, name: "中斷", amount: -1, type: "interruption", duration: 2 },
+        { year: 55, name: "單次", amount: -1, type: "one-time", duration: 1 },
+        { year: 50.5, name: "小數", amount: -1, type: "interruption", duration: 2 },
+        { year: 60, name: "很久", amount: -1, type: "interruption", duration: 20 },
+      ],
+    }).customEvents!;
+    assert.deepEqual(loaded.map((e) => [e.year, e.duration]), [[50, 2], [50, 1], [50, 2], [50, 10]]);
+  });
+
+  // 輸入框打得出來的事件（第 1～50 年、持續 1～10 年）載入後要一模一樣，包括延伸到第 50 年以後的收入中斷
+  // （第 48 年、持續 5 年：計畫最多 50 年，但提早退休的 100 年試算會算到第 51、52 年）
+  test("every event the input boxes can produce loads unchanged", () => {
+    const events: CustomEvent[] = [];
+    for (let year = EVENT_FIELD_RANGES.year.min; year <= EVENT_FIELD_RANGES.year.max; year++) {
+      events.push({ year, name: `單次 ${year}`, amount: -1, type: "one-time", duration: 1, isInsurable: false });
+      for (let duration = EVENT_FIELD_RANGES.duration.min; duration <= EVENT_FIELD_RANGES.duration.max; duration++) {
+        events.push({ year, name: `中斷 ${year}-${duration}`, amount: -1, type: "interruption", duration, isInsurable: true });
+      }
+    }
+    assert.deepEqual(toLoadedBasicParams({ customEvents: events }).customEvents, events);
+  });
+
+  // 曾經的問題：整段在第 1 年以前就結束的收入中斷（引擎從來沒算到），被夾成第 1 年、持續 1 年，載入後憑空多扣一年
+  test("an interruption that ended before year 1 is dropped instead of coming back at year 1", () => {
+    const expired = [
+      { year: -5, name: "很早", amount: -300_000, type: "interruption", duration: 3 },
+      { year: 0, name: "第 0 年一年", amount: -300_000, type: "interruption", duration: 1 },
+      { year: -0.5, name: "小數", amount: -300_000, type: "interruption", duration: 1.2 },
+    ];
+    const kept = { year: 0, name: "跨到第 1 年", amount: -300_000, type: "interruption", duration: 1.5 };
+    const loaded = toLoadedBasicParams({ customEvents: [...expired, kept] }).customEvents!;
+    assert.deepEqual(loaded.map((e) => [e.name, e.year, e.duration]), [["跨到第 1 年", 1, 1]]);
   });
 
   // 換成整數時照引擎的規則（isEventActiveInYear：收入中斷算 [年份, 年份 + 持續) 之間的每一個整數年），這些存檔算出來和以前一樣
@@ -474,12 +514,17 @@ describe("loading a saved scenario (toLoaded*)", () => {
       [{ year: -2, name: "第 1 年以前開始", amount: -300_000, type: "interruption", duration: 5 }],
       [{ year: 0, name: "第 0 年開始", amount: -300_000, type: "interruption", duration: 3 }],
       [{ year: 7, name: "單次", amount: -800_000, type: "one-time", duration: 1 }],
+      [{ year: -5, name: "第 1 年以前就結束", amount: -300_000, type: "interruption", duration: 3 }],
+      [{ year: 0, name: "只有第 0 年", amount: -300_000, type: "interruption", duration: 1 }],
+      [{ year: 28, name: "延伸到計畫以後", amount: -300_000, type: "interruption", duration: 5 }],
     ];
     for (const events of shapes) {
       const saved = { ...base, customEvents: events };
       const whenSaved = calculateProjection(saved);
       const loaded = calculateProjection(toLoadedBasicParams(saved));
       assert.deepEqual(loaded, whenSaved, events[0].name);
+      // 提早退休的試算跑 100 年，第 30 年以後的事件也會用到
+      assert.equal(calculateFIREAge(toLoadedBasicParams(saved)), calculateFIREAge(saved), `${events[0].name}（提早退休）`);
     }
   });
 
