@@ -7,12 +7,24 @@
 // 送給訪客，但正式建置會把套件註解裡的聲明拿掉，所以集中寫在這裡，頁尾「第三方套件授權」連過來。
 // 要列哪些套件由 scripts/check-licenses.mjs 的 noticePackages() 決定（只看 package-lock.json），
 // 授權全文讀 node_modules 裡各套件自己附的 LICENSE／NOTICE 檔。
+// 套件之後是自託管的字型（next/font/google，不在 package-lock.json）：用到哪些字型由 findGoogleFonts() 掃原始碼決定，
+// 著作權寫在 check-licenses.mjs 的 FONT_NOTICES，授權全文讀 repo 的 licenses/（例如 licenses/OFL-1.1.txt）。
 
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { NOTICES_FILE, noticeHeading, noticePackages } from "./check-licenses.mjs";
+import {
+  FONT_NOTICES,
+  LICENSE_TEXT_FILES,
+  NOTICES_FILE,
+  findGoogleFonts,
+  fontNoticeHeading,
+  licenseBody,
+  noticeHeading,
+  noticePackages,
+  readLicenseText,
+} from "./check-licenses.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const ROOT = resolve(dirname(SCRIPT_PATH), "..");
@@ -73,16 +85,17 @@ function authorOf(manifest) {
  * 組出整份聲明檔。
  * @param {{ name: string, version: string, license: string, lockPath: string }[]} packages noticePackages() 的結果
  * @param {(lockPath: string) => ReturnType<typeof readPackageTexts>} readTexts 讀某個套件的授權檔
+ * @param {{ font: (typeof FONT_NOTICES)[number], licenseText: string }[]} [fonts] 自託管的字型與它的授權全文（licenses/ 裡的檔案）
  * @returns {string}
  */
-export function renderNotices(packages, readTexts) {
+export function renderNotices(packages, readTexts, fonts = []) {
   const lines = [
-    "LifeScope 使用的第三方開源套件與授權聲明",
+    "LifeScope 使用的第三方開源套件、字型與授權聲明",
     "",
-    "本網站的程式包含下面這些開源套件。依照各套件授權的要求，這裡附上它們的著作權聲明與授權條文。",
+    "本網站的程式與字型包含下面這些開源套件與字型。依照各自授權的要求，這裡附上它們的著作權聲明與授權條文。",
     "LifeScope 本身的原始碼採 PolyForm Noncommercial 授權（見 GitHub 原始碼的 LICENSE 檔）。",
     "",
-    `本檔由 scripts/generate-notices.mjs 依 package-lock.json 產生（npm run notices），請不要手動修改。共 ${packages.length} 個套件。`,
+    `本檔由 scripts/generate-notices.mjs 依 package-lock.json 與網站用到的字型產生（npm run notices），請不要手動修改。共 ${packages.length} 個套件${fonts.length > 0 ? `、${fonts.length} 種字型` : ""}。`,
   ];
   for (const pkg of packages) {
     const texts = readTexts(pkg.lockPath);
@@ -98,6 +111,11 @@ export function renderNotices(packages, readTexts) {
       lines.push(`這個套件沒有附授權全文。package.json 標示的授權是 ${pkg.license || "（沒寫）"}${author ? `，作者是 ${author}` : ""}。`);
     }
     if (texts.notice.length > 0) lines.push("", "NOTICE：", "", texts.notice.join("\n\n"));
+  }
+  // 自託管的字型：標題用「字型：」開頭（不是「套件：」），check-licenses 的 noticesProblems 只比對 npm 套件
+  for (const { font, licenseText } of fonts) {
+    lines.push("", RULE, fontNoticeHeading(font), `授權：${font.license}`, `網址：${font.homepage}`, RULE, "");
+    lines.push(font.copyright, "", licenseBody(licenseText));
   }
   // 開頭加 BOM：靜態檔沒有標明編碼時，瀏覽器也會用 UTF-8 顯示中文
   return `﻿${lines.join("\n")}\n`;
@@ -118,9 +136,25 @@ function main() {
     process.exitCode = 1;
     return;
   }
-  const text = renderNotices(packages, (lockPath) => readPackageTexts(join(ROOT, lockPath)));
+  const fonts = [];
+  for (const family of findGoogleFonts(ROOT)) {
+    const font = FONT_NOTICES.find((item) => item.family === family);
+    if (!font) {
+      console.error(`原始碼用到字型 ${family}（next/font/google），請先在 scripts/check-licenses.mjs 的 FONT_NOTICES 寫上它的著作權與授權。`);
+      process.exitCode = 1;
+      return;
+    }
+    const licenseText = readLicenseText(font.license, ROOT);
+    if (licenseText === null) {
+      console.error(`找不到 ${font.license} 的授權全文（${LICENSE_TEXT_FILES[font.license] ?? "LICENSE_TEXT_FILES 沒有這個授權"}）。`);
+      process.exitCode = 1;
+      return;
+    }
+    fonts.push({ font, licenseText });
+  }
+  const text = renderNotices(packages, (lockPath) => readPackageTexts(join(ROOT, lockPath)), fonts);
   writeFileSync(join(ROOT, NOTICES_FILE), text);
-  console.log(`已產生 ${NOTICES_FILE}：${packages.length} 個套件。`);
+  console.log(`已產生 ${NOTICES_FILE}：${packages.length} 個套件、${fonts.length} 種字型。`);
 }
 
 // 直接執行才產生檔案；被測試檔 import 時只提供上面 export 的函式。

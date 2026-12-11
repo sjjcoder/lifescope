@@ -72,12 +72,15 @@ export const DEFAULT_MC_PARAMS: Readonly<MCParams> = Object.freeze({
 // 投資報酬率打 200%，50 年後的淨資產是 3.9e30 元，統計卡與圖表摘要露出「3.884527967770364e+22 億」；
 // 比較年數打 50,000，分頁要先算 5 萬列的表格再畫 5 萬個點，整頁卡住。
 //
-// 上限怎麼訂（下限和原本滑桿、輸入框的最小值一樣，沒有改）：
+// 上限怎麼訂（下限和原本滑桿、輸入框的最小值一樣，只有信貸利率例外，見下面）：
 // - 資產的年報酬（年化報酬率、投資報酬率、房價年漲幅）：20%。和原本「年化報酬率」輸入框的上限相同；
 //   長期平均每年 20% 已經遠高於任何大盤指數。
 // - 物價類的年增率（通膨率、年調薪幅度、年租金漲幅）：10%。和原本「通膨率」「年調薪幅度」輸入框的上限相同。
 // - 費用類（手續費、管理費與稅金，房屋年維護成本）：每年 10%。實際多在 0.1%～3%，10% 留給極端的情況。
 // - 借款利率（房貸、信貸）：16%。民法第 205 條：約定利率超過週年 16% 的部分無效。
+// - 信貸利率的下限是 0%（零利率借款，例如向家人借、零利率分期）。三個試算引擎（calculator.ts、montecarlo.ts、
+//   backend/report/engine.py）都把 0% 當成只還本金。曾經的問題：滑桿從加上借款功能（fc8f6e9）起最小值就是 1，
+//   沒有寫理由；夾範圍時，存了 0% 的劇本載入後變成 1%，每月還款與期末資產都和存檔時不一樣。
 // - 貸款年限（房貸、信貸）：40 年。目前最長的房貸是 40 年。
 // - 頭期款成數：最多 100%（全額付現、不貸款）。
 // - 寬限期：10 年（原本滑桿的最大值；試算另外限制在貸款年限的前一年，見 calculator.ts 的 effectiveGraceYears）。
@@ -102,7 +105,7 @@ export const BASIC_FIELD_RANGES = Object.freeze({
   investmentYears: range(1, 50),
   inflationRate: range(0, 10),
   salaryGrowthRate: range(0, 10),
-  leverageRate: range(1, 16),
+  leverageRate: range(0, 16),
   leverageYears: range(1, 40),
   leverageRecurYears: range(0, 50),
   frictionRate: range(0, 10),

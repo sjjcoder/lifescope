@@ -161,6 +161,90 @@ export function noticePackages(lockPackages) {
   return [...byId.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.version < b.version ? -1 : 1));
 }
 
+// ---------------------------------------------------------------------------
+// 字型：不是 npm 套件，但網站會送出去。next/font/google 在建置時下載字型、自託管成 .woff2，用 @font-face 送給每位訪客。
+// SIL OFL 1.1 第 2 條：散布字型時要附上著作權聲明與授權全文。
+// 曾經的問題：聲明檔只看 package-lock.json，Inter 不在裡面，網站送出字型卻沒有附它的著作權與 OFL（2026-12 查：
+// 建置出來的 .woff2 沒有內嵌授權文字，name 表只有著作權與授權網址；CSS 也沒有授權註解）。
+// 著作權那一行照字型檔本身的 name 表（ID 0）抄，不憑記憶。
+
+/** 授權全文放在 repo 的 licenses/（不在 public/，不會另外成為網站的檔案；聲明檔會附上全文） */
+export const LICENSE_TEXT_FILES = {
+  "OFL-1.1": "licenses/OFL-1.1.txt",
+};
+
+export const FONT_NOTICES = [
+  {
+    family: "Inter",
+    loader: "next/font/google",
+    // .next/static/media/*.woff2 的 name 表 ID 0（Inter 4.001）
+    copyright: "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)",
+    license: "OFL-1.1",
+    homepage: "https://github.com/rsms/inter",
+  },
+];
+
+/** 讀 licenses/ 裡的授權檔（repo 根目錄算起）；沒有這個授權或檔案不存在時回傳 null */
+export function readLicenseText(license, rootDir = ROOT) {
+  const file = LICENSE_TEXT_FILES[license];
+  if (!file || !existsSync(join(rootDir, file))) return null;
+  return readFileSync(join(rootDir, file), "utf8");
+}
+
+/** 聲明檔裡每種字型開頭的那一行：「字型：Inter（next/font/google 自託管）」。不用「套件：」開頭，noticesProblems 才不會當成 npm 套件。 */
+export function fontNoticeHeading(font) {
+  return `字型：${font.family}（${font.loader} 自託管）`;
+}
+
+/** licenses/ 裡的授權檔：開頭幾行說明出處，空一行之後才是授權本文。只回傳本文（換行統一成 \n）。 */
+export function licenseBody(fileText) {
+  const text = fileText.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
+  const gap = text.indexOf("\n\n");
+  return (gap < 0 ? text : text.slice(gap + 2)).trim();
+}
+
+const NOTICE_SECTION_START = /\n-{80}\n(?:套件|字型)：/;
+
+/**
+ * 比對聲明檔與原始碼用到的字型。
+ * @param {string} text 聲明檔內容
+ * @param {string[]} families 原始碼用到的字型（findGoogleFonts 的結果）
+ * @param {(license: string) => string | null} readLicenseText 讀 licenses/ 裡的授權檔；讀不到回傳 null
+ * @returns {string[]} 問題；空陣列代表沒有問題
+ */
+export function fontNoticeProblems(text, families, readLicenseText) {
+  const normalized = text.replace(/\r\n?/g, "\n");
+  const squash = (s) => s.replace(/\s+/g, " ").trim();
+  const problems = [];
+  for (const family of families) {
+    const font = FONT_NOTICES.find((item) => item.family === family);
+    if (!font) {
+      problems.push(`原始碼用到字型 ${family}（next/font/google），scripts/check-licenses.mjs 的 FONT_NOTICES 沒有它的著作權與授權`);
+      continue;
+    }
+    const heading = fontNoticeHeading(font);
+    const start = normalized.indexOf(`${heading}\n`);
+    if (start < 0) {
+      problems.push(`${NOTICES_FILE} 沒有列到字型：${family}`);
+      continue;
+    }
+    const rest = normalized.slice(start + heading.length);
+    const next = rest.search(NOTICE_SECTION_START);
+    const section = next < 0 ? rest : rest.slice(0, next);
+    if (!section.includes(font.copyright)) problems.push(`${NOTICES_FILE} 的 ${family} 沒有著作權聲明「${font.copyright}」`);
+    const licenseText = readLicenseText(font.license);
+    if (licenseText === null) {
+      problems.push(`找不到 ${font.license} 的授權全文（${LICENSE_TEXT_FILES[font.license] ?? "LICENSE_TEXT_FILES 沒有這個授權"}）`);
+    } else if (!squash(section).includes(squash(licenseBody(licenseText)))) {
+      problems.push(`${NOTICES_FILE} 的 ${family} 沒有附 ${font.license} 授權全文`);
+    }
+  }
+  for (const m of normalized.matchAll(/^字型：([^（\n]+)（/gm)) {
+    if (!families.includes(m[1])) problems.push(`${NOTICES_FILE} 列了已經不用的字型：${m[1]}`);
+  }
+  return problems;
+}
+
 /** 聲明檔裡每個套件開頭的那一行：「套件：chart.js@4.6.2」 */
 export function noticeHeading(pkg) {
   return `套件：${pkg.name}@${pkg.version}`;
@@ -335,6 +419,14 @@ export const IMAGE_IMPORT =
  */
 export function findImageImports(rootDir) {
   const hits = [];
+  walkSourceFiles(rootDir, (file, source) => {
+    if (IMAGE_IMPORT.test(source)) hits.push(toPosix(relative(rootDir, file)));
+  });
+  return hits.sort();
+}
+
+/** 網站的原始碼（跳過 node_modules、建置輸出、tests/、scripts/ 與 *.test.*），每個檔案呼叫一次 visit(路徑, 內容) */
+function walkSourceFiles(rootDir, visit) {
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
@@ -346,11 +438,32 @@ export function findImageImports(rootDir) {
       const dot = entry.name.lastIndexOf(".");
       if (dot < 0 || !SOURCE_EXTENSIONS.has(entry.name.slice(dot))) continue;
       const file = join(dir, entry.name);
-      if (IMAGE_IMPORT.test(readFileSync(file, "utf8"))) hits.push(toPosix(relative(rootDir, file)));
+      visit(file, readFileSync(file, "utf8"));
     }
   };
   walk(rootDir);
-  return hits.sort();
+}
+
+/** next/font/google 的匯入：import { Inter, Noto_Sans_TC } from "next/font/google" */
+const GOOGLE_FONT_IMPORT = /\bimport\s*\{([^}]*)\}\s*from\s*["'`]next\/font\/google(?:\.js)?["'`]/g;
+
+/**
+ * 原始碼用到哪些 next/font/google 字型（字型名稱裡的底線換回空白：Noto_Sans_TC → Noto Sans TC），排序後回傳、不重複。
+ * 這些字型在建置時被下載、自託管，會送給每位訪客，所以聲明檔要附它們的著作權與授權全文（見 FONT_NOTICES）。
+ * @param {string} rootDir repo 根目錄（測試時可傳暫存資料夾）
+ * @returns {string[]}
+ */
+export function findGoogleFonts(rootDir) {
+  const families = new Set();
+  walkSourceFiles(rootDir, (_file, source) => {
+    for (const m of source.matchAll(GOOGLE_FONT_IMPORT)) {
+      for (const part of m[1].split(",")) {
+        const name = part.trim().split(/\s+as\s+/)[0].trim();
+        if (/^[A-Z]\w*$/.test(name)) families.add(name.replace(/_/g, " "));
+      }
+    }
+  });
+  return [...families].sort();
 }
 
 let imageScanCache;
@@ -579,13 +692,16 @@ function main() {
     console.log(`提醒：SHIPPED_DEV_PACKAGES 裡的這些套件已經不在 package-lock.json，可考慮從清單移除：${staleShipped.map((item) => item.name).join("、")}`);
   }
   const noticesPath = join(ROOT, NOTICES_FILE);
+  const fonts = findGoogleFonts(ROOT);
   // 讀不到 lockfile 時上面已經警告過，沒有清單可以比對
   if (lockPackages !== null && !existsSync(noticesPath)) {
     noticeFailures.push(`找不到 ${NOTICES_FILE}`);
   } else if (lockPackages !== null) {
-    const { missing, extra } = noticesProblems(readFileSync(noticesPath, "utf8"), expectedNotices);
+    const noticesText = readFileSync(noticesPath, "utf8");
+    const { missing, extra } = noticesProblems(noticesText, expectedNotices);
     if (missing.length > 0) noticeFailures.push(`${NOTICES_FILE} 沒有列到：${missing.join("、")}`);
     if (extra.length > 0) noticeFailures.push(`${NOTICES_FILE} 列了已經不用的：${extra.join("、")}`);
+    noticeFailures.push(...fontNoticeProblems(noticesText, fonts, readLicenseText));
   }
 
   console.log("");
@@ -604,6 +720,7 @@ function main() {
     process.exitCode = 1;
   } else if (lockPackages !== null) {
     console.log(`通過：${NOTICES_FILE} 列出了全部 ${expectedNotices.length} 個套件的授權（正式相依，加上內容會送到瀏覽器的開發套件）。`);
+    if (fonts.length > 0) console.log(`通過：${NOTICES_FILE} 附上了自託管字型（${fonts.join("、")}）的著作權與授權全文。`);
   }
 }
 
