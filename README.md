@@ -28,7 +28,7 @@
    - **保險防禦機制 (Insurance Overlay)**：每月支付固定保費規避「人生中斷型財務黑天鵝事件」，大幅提升整體策略的穩健度。
 6. **🏠 買房 vs 租屋決策引擎 (Housing vs Renting)**
    - 房貸本息攤還精密計算，支援自訂房貸寬限期。
-   - 交叉對比「租屋全數投資」與「買房繳房貸並持有房產」在不同比較年期下（支援 5 ~ 50 年）的淨資產黃金交叉點。
+   - 交叉對比「租屋全數投資」與「買房繳房貸並持有房產」在不同比較年期下（滑桿 5 ~ 50 年，數字框最多 80 年）的淨資產黃金交叉點。
 7. **🎲 蒙地卡羅壓力測試 (Monte Carlo Stress Test)**
    - **瀏覽器端運算**：在 Web Worker 裡跑 1,000 條隨機路徑，計算時畫面不卡住，財務參數不離開使用者的裝置。
    - **Fan Chart (扇形信心區間圖)**：視覺化呈現 P10 到 P90 的財富區間。
@@ -42,8 +42,9 @@
 * **Framework**: React 19 + Next.js 16 (App Router)
 * **Styling**: Tailwind CSS + 原生 CSS Variables (Design Tokens)
 * **Themes**: 深色、淺色兩套顏色（`app/globals.css`），預設跟著作業系統，導覽列可切換「淺色／深色／跟隨系統」；每一組文字與底色都 ≥ 4.5:1，開關（開、關兩種狀態）、選中的按鈕與分頁邊框、焦點框、次要按鈕外框、滑桿軌道都 ≥ 3:1（`npm run check:contrast` 印出完整對照表）
-* **Visualization**: Chart.js 4（MIT；只註冊用到的元件，不用 react-chartjs-2 之類的包裝套件）。圖、提示框、「用表格看」的表格都從 `lib/chartData.ts` 的同一個 model 算出來；canvas 的顏色由 `lib/chartTheme.ts` 讀 CSS 變數，切換淺色／深色、作業系統換主題、列印時都會重畫，每一個顏色都在 `npm run check:contrast` 量過（字 ≥ 4.5:1，線條與格線 ≥ 3:1）。提示框點一下、手指點、滑鼠滑過或鍵盤 ← → 都會出現；每張圖上方都有「用表格看」按鈕，可以改看同一份數字的表格（金額單位：萬）。2026-12 從 Recharts 換過來（Recharts 不符合本專案的開源選用條件），`npm run check:licenses` 會擋它（以及同一批維護者的 `@recharts/*`）再被裝回來
-* **Third-party Notices**: 正式建置會拿掉套件註解裡的著作權聲明，所以網站用到的開源套件（Chart.js、React、Next.js…）的授權全文集中在 `public/third-party-notices.txt`，頁尾「第三方套件授權」連過去。升版本或加套件後執行 `npm run notices` 重新產生；`npm run check:licenses` 會檢查有沒有漏
+* **Visualization**: Chart.js 4（MIT；只註冊用到的元件，不用 react-chartjs-2 之類的包裝套件）。圖、提示框、「用表格看」的表格都從 `lib/chartData.ts` 的同一個 model 算出來；canvas 的顏色由 `lib/chartTheme.ts` 讀 CSS 變數，切換淺色／深色、作業系統換主題、列印時都會重畫，每一個顏色都在 `npm run check:contrast` 量過（字 ≥ 4.5:1，線條與格線 ≥ 3:1）。提示框點一下、手指點、滑鼠滑過或鍵盤 ← → 都會出現，金額不拆成兩行；窄螢幕（寬度 < 40rem，手機或放大 200%）不疊在圖上，改放在圖的下方。Chart.js 的建立、換資料、主題重畫與每張圖的線在 `lib/chartLifecycle.ts`、`lib/chartDatasets.ts`，`npm test` 用真的 Chart.js 加假的 canvas 驗證。每張圖上方都有「用表格看」按鈕，可以改看同一份數字的表格（金額單位：萬）。2026-12 從 Recharts 換過來（Recharts 不符合本專案的開源選用條件），`npm run check:licenses` 會擋它（以及同一批維護者的 `@recharts/*`）再被裝回來
+* **Third-party Notices**: 正式建置會拿掉套件註解裡的著作權聲明，所以網站用到的開源套件（Chart.js、React、Next.js…）的授權全文集中在 `public/third-party-notices.txt`，頁尾「第三方套件授權」連過去。只在建置時安裝、但內容會進網站的開發套件也要列（目前是 tailwindcss：它的 preflight 重設樣式原樣併進網站的 CSS），清單在 `scripts/check-licenses.mjs` 的 `SHIPPED_DEV_PACKAGES`。升版本或加套件後執行 `npm run notices` 重新產生；`npm run check:licenses` 會檢查有沒有漏
+* **Input Ranges**: 金額欄位最多 1,000 兆元（`lib/money.ts`）；百分比與年數欄位各有自己的範圍（`lib/defaults.ts`，例如報酬率 0～20%、通膨 0～10%、借款利率最多 16%、比較年數最多 80 年，理由寫在檔案裡）。滑桿旁的數字框可以打超過滑桿的數字，但不超過這個範圍；載入劇本時也夾進同一個範圍，數字不會大到變成科學記號，也不會讓分頁卡住
 * **Money Readout**: 每個金額輸入框下方即時顯示白話讀數（例如「= 1,250 萬元」）；螢幕閱讀器在聚焦數字框時唸出讀數，按 −／+ 時唸出欄位名稱和新的數字
 * **State Management**: React Hooks (useState, useMemo, useCallback) + Client-side LocalStorage Persistence
 * **Hosting**: Vercel（只提供靜態頁面與程式檔，沒有伺服器端運算）

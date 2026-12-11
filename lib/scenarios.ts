@@ -1,6 +1,14 @@
 import type { BasicParams, CustomEvent, HousingParams, LifeStage, MCParams } from "./calculator.ts";
 import { FAMILY_MULTIPLIERS } from "./calculator.ts";
-import { DEFAULT_BASIC_PARAMS, DEFAULT_HOUSING_PARAMS } from "./defaults.ts";
+import {
+  BASIC_FIELD_RANGES,
+  DEFAULT_BASIC_PARAMS,
+  DEFAULT_HOUSING_PARAMS,
+  HOUSING_FIELD_RANGES,
+  MC_FIELD_RANGES,
+  clampToRange,
+  type FieldRange,
+} from "./defaults.ts";
 import { clampMoneyInput } from "./money.ts";
 
 // localStorage 劇本管理
@@ -208,12 +216,21 @@ export function canSaveMore(): boolean {
 //
 // 另一個問題：金額上限（lib/money.ts 的 MAX_MONEY_INPUT）只夾住輸入框，載入劇本沒有夾。上限加上以前存的劇本、
 // 或手改過的 localStorage，可以帶進 1.5e308 這種金額，滑桿放大後的上限變成 Infinity。所以金額欄位載入時也夾住。
+//
+// 同樣的問題也發生在百分比與年數：載入時不檢查範圍，劇本裡的投資報酬率 1e9%、比較年數 1e9 原樣放進畫面，
+// 統計卡露出科學記號、分頁卡死。現在這些欄位載入時夾進 lib/defaults.ts 的範圍（和輸入框同一份）。
+//
+// 曾經的問題（人生事件開關）：2026-04-30（2c90ae8）存的劇本有人生事件、還沒有「開啟人生事件」開關，
+// 當時的試算引擎一律把事件算進去；05-01（91175c9）加上開關後，引擎把「沒有開關」當成關閉。
+// 載入這段時間的劇本時事件被關掉，期末資產和存檔當時不一樣（例如第 5 年買車 80 萬：多出約 434 萬）。
+// 所以存檔沒有開關、但有事件時，載入後把開關打開。
 
 /**
  * 舊劇本「沒有這個欄位」時用的值：存檔當時試算引擎就是這樣算的，不能拿畫面預設值補，否則數字會悄悄變掉。
  * - salaryGrowthRate：2026-04-21（9c82a19）才加上。以前的劇本是用「不調薪」算的，引擎對缺值也是 0；畫面預設是 3%。
- * 其他後來才加的欄位（借款、摩擦成本、保險、理專、人生事件開關）不用列：借款本金、理專開關、人生事件開關
- * 缺的時候畫面預設和引擎一樣是「沒有／關閉」，其他欄位只在它們開啟時才生效，算出來的數字一樣
+ * - isEventsEnabled：看有沒有事件，不能用固定值，另外在 toLoadedBasicParams 處理（見上面）。
+ * 其他後來才加的欄位（借款、摩擦成本、保險、理專）不用列：借款本金、理專開關缺的時候畫面預設和引擎一樣是
+ * 「沒有／關閉」，其他欄位只在它們開啟時才生效，算出來的數字一樣
  * （tests/scenarios.test.ts 用 calculateProjection 比對各時期的劇本）。
  */
 const LEGACY_MISSING_BASIC: Readonly<Partial<Record<keyof BasicParams, unknown>>> = Object.freeze({ salaryGrowthRate: 0 });
@@ -273,6 +290,17 @@ function clampMoneyFields<T extends object>(params: T, fields: ReadonlyArray<key
   return params;
 }
 
+/** 百分比與年數欄位夾進 lib/defaults.ts 的範圍（和輸入框同一份）。只處理有值的數字欄位。 */
+function clampRangeFields<T extends object>(params: T, ranges: Readonly<Partial<Record<keyof T, FieldRange>>>): T {
+  const out = params as Record<keyof T, unknown>;
+  for (const key of Object.keys(ranges) as Array<keyof T>) {
+    const value = out[key];
+    const limits = ranges[key];
+    if (typeof value === "number" && limits) out[key] = clampToRange(value, limits);
+  }
+  return params;
+}
+
 /** 人生事件：沒有年份或金額（不是有限數）的事件丟掉；其他欄位缺了就用新增事件時的預設值。每個事件都是新物件。 */
 function toLoadedEvents(value: unknown): CustomEvent[] {
   if (!Array.isArray(value)) return [];
@@ -294,33 +322,43 @@ function toLoadedEvents(value: unknown): CustomEvent[] {
 
 /**
  * 劇本的 params → 複利試算的 state。所有必填欄位一定是有限數：沒存的欄位用存檔當時的意思（LEGACY_MISSING_BASIC），
- * 其他缺的或壞掉的用 DEFAULT_BASIC_PARAMS。金額夾在 ±MAX_MONEY_INPUT。
+ * 其他缺的或壞掉的用 DEFAULT_BASIC_PARAMS。金額夾在 ±MAX_MONEY_INPUT，百分比與年數夾進 BASIC_FIELD_RANGES。
+ * 沒有存「開啟人生事件」、但有事件的劇本（2026-04-30 存的），事件照存檔當時一樣計入。
  */
 export function toLoadedBasicParams(saved: unknown): BasicParams {
   const params = pickKnownFields<BasicParams>(DEFAULT_BASIC_PARAMS, saved, LEGACY_MISSING_BASIC);
   params.customEvents = toLoadedEvents(asRecord(saved).customEvents);
-  return clampMoneyFields(params, BASIC_MONEY_FIELDS);
+  if (!hasOwn(asRecord(saved), "isEventsEnabled") && params.customEvents.length > 0) params.isEventsEnabled = true;
+  return clampRangeFields(clampMoneyFields(params, BASIC_MONEY_FIELDS), BASIC_FIELD_RANGES);
 }
 
-/** 劇本的 housingParams → 買房 vs 租屋的 state。缺的欄位（例如舊劇本沒有寬限期）用 DEFAULT_HOUSING_PARAMS。金額夾在 ±MAX_MONEY_INPUT。 */
+/**
+ * 劇本的 housingParams → 買房 vs 租屋的 state。缺的欄位（例如舊劇本沒有寬限期）用 DEFAULT_HOUSING_PARAMS。
+ * 金額夾在 ±MAX_MONEY_INPUT，百分比與年數夾進 HOUSING_FIELD_RANGES。
+ */
 export function toLoadedHousingParams(saved: unknown): HousingParams {
-  return clampMoneyFields(pickKnownFields<HousingParams>(DEFAULT_HOUSING_PARAMS, saved), HOUSING_MONEY_FIELDS);
+  const params = clampMoneyFields(pickKnownFields<HousingParams>(DEFAULT_HOUSING_PARAMS, saved), HOUSING_MONEY_FIELDS);
+  return clampRangeFields(params, HOUSING_FIELD_RANGES);
 }
 
 /**
  * 劇本的 mcParams → 1,000 種未來試算的 state。以目前畫面上的設定為底（舊劇本沒存的欄位維持不變），
  * 但這三個欄位照舊規則：沒存「開啟」就當成關閉；股災年份最小是 1（舊劇本可能存了 0，滑桿最小是 1，0 會讓劇本靜默不生效）。
+ * 比例與年數夾進 MC_FIELD_RANGES。
  */
 export function toLoadedMcParams(current: MCParams, saved: unknown): MCParams {
   const src = asRecord(saved);
   const merged = pickKnownFields<MCParams>(current, saved);
-  return {
-    ...merged,
-    phase: src.phase === 'accumulation' || src.phase === 'decumulation' ? src.phase : current.phase,
-    isJumpEnabled: src.isJumpEnabled === true,
-    isScenarioEnabled: src.isScenarioEnabled === true,
-    blackSwanYear: Math.max(1, isFiniteNumber(src.blackSwanYear) ? src.blackSwanYear : 1),
-  };
+  return clampRangeFields<MCParams>(
+    {
+      ...merged,
+      phase: src.phase === 'accumulation' || src.phase === 'decumulation' ? src.phase : current.phase,
+      isJumpEnabled: src.isJumpEnabled === true,
+      isScenarioEnabled: src.isScenarioEnabled === true,
+      blackSwanYear: Math.max(1, isFiniteNumber(src.blackSwanYear) ? src.blackSwanYear : 1),
+    },
+    MC_FIELD_RANGES,
+  );
 }
 
 /** 劇本的人生階段：剛好 3 段、每段的年份是有限數、人數是 FAMILY_MULTIPLIERS 有的值才採用；否則回傳 null（維持畫面上的設定）。 */

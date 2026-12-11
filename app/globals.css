@@ -560,13 +560,20 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   outline-offset: 2px;
   border-radius: 4px;
 }
+/* 圖、提示框、圖例、操作說明的外框（ChartCanvas 最外層）：大螢幕的提示框以它定位 */
+.chart-figure {
+  position: relative;
+}
 /* 提示框：點一下、手指點、滑過、鍵盤都會出現。底色與字色是 check-contrast 量過的「圖表提示框」。
-   提示框裡是每一年的金額，是這張圖的主要內容，字和內文一樣大（易讀標準：手機 ≥ 17px、其他 ≥ 18px）。
+   提示框裡是每一年的金額，是這張圖的主要內容，字和內文一樣大（易讀標準：手機 ≥ 17px、其他 ≥ 18px，行高 ≥ 1.6）。
    曾經的問題：換掉 Recharts 時寫成 15px（說明、註腳的字級），舊版提示框沿用內文字級，長輩最常看的數字反而變小了。
-   水平位置跟著那一年，用 translateX 的百分比讓它在左右兩端都不會超出圖框（手機上不會撐出橫向捲軸）。 */
+   大螢幕：疊在圖的上方，水平位置跟著那一年（--tip-left），用 translateX 的百分比（--tip-shift）讓它在左右兩端都不會超出圖框。
+   窄螢幕：見下面的 @media，放在圖框下方。 */
 .chart-tooltip {
   position: absolute;
   top: 8px;
+  left: var(--tip-left, 0px);
+  transform: translateX(var(--tip-shift, 0%));
   z-index: 3;
   pointer-events: none;
   width: max-content;
@@ -579,22 +586,51 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   box-shadow: var(--shadow-card);
   color: var(--text-primary);
   font-size: var(--fs-body);
-  line-height: 1.5;
+  line-height: 1.6;
 }
 .chart-tooltip-title {
   font-size: 1.125rem;
   font-weight: 600;
   margin-bottom: 0.25rem;
 }
+/* 每一項是「欄名 金額」。放不下一行時，金額整個換到下一行（靠右），不會被拆開。 */
 .chart-tooltip dl > div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.75rem;
+  column-gap: 0.75rem;
 }
+/* 只有欄名可以換行 */
+.chart-tooltip dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* 金額不拆成兩行。曾經的問題：dd 設了 overflow-wrap: anywhere，手機上「1 億 2,346 萬」被拆成「1 億 2,346」和「萬」兩行 */
 .chart-tooltip dd {
+  margin-left: auto;
   text-align: right;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 文字欄（這一年的事件名稱）可能很長，照常換行，不撐出橫向捲軸 */
+.chart-tooltip dd[data-wrap] {
+  white-space: normal;
   overflow-wrap: anywhere;
+}
+/* 窄螢幕（手機、或大螢幕放大到 200%）：不疊在圖上，放在圖框下方、跟著頁面排版，字級不縮小。
+   曾經的問題：手機上圖框約 300px 寬，提示框疊在圖上幾乎蓋住整張圖，手指一放開就看不到線。
+   斷點 40rem 和 Tailwind 的 sm 一樣（瀏覽器預設字級放大時跟著放大）。 */
+@media (width < 40rem) {
+  .chart-tooltip {
+    position: static;
+    left: auto;
+    transform: none;
+    width: auto;
+    max-width: none;
+    margin-top: 0.75rem;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
 }
 /* 人生事件標記：看得到的圓點 14px，按鈕本身 44×44px（易讀標準：可點的東西 ≥ 44px），中心對準那一年的點 */
 .chart-marker {

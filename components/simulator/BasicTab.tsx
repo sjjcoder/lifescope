@@ -12,6 +12,7 @@ import {
 } from "./SimulatorInputs";
 import LeverageBlock from "./LeverageBlock";
 import { BASIC_PANEL_LABEL } from "@/lib/labels";
+import { BASIC_FIELD_RANGES } from "@/lib/defaults";
 import { MAX_MONEY_INPUT, clampMoneyInput } from "@/lib/money";
 
 // 事件表單的小標籤（第、年、每年金額…）：≥ 15px、顏色用 --text-secondary（易讀標準：不用 opacity 淡化文字）
@@ -57,6 +58,7 @@ export default function BasicTab({
         onChange={(v) => updateBasic("monthlyInvestment", v)}
         min={0}
         max={1000000}
+        hardMax={MAX_MONEY_INPUT}
         step={5000}
         unit="元"
       />
@@ -67,6 +69,7 @@ export default function BasicTab({
         onChange={(v) => updateBasic("monthlyExpense", v)}
         min={0}
         max={1000000}
+        hardMax={MAX_MONEY_INPUT}
         step={5000}
         unit="元"
       />
@@ -77,6 +80,7 @@ export default function BasicTab({
         onChange={(v) => updateBasic("monthlyIncome", v)}
         min={0}
         max={2000000}
+        hardMax={MAX_MONEY_INPUT}
         step={5000}
         unit="元"
         hint="只是記下來給你參考，不會改變試算結果。想多存一點，請調整「月投資額」。"
@@ -108,6 +112,7 @@ export default function BasicTab({
             onChange={(v) => updateBasic("frictionRate", v)}
             min={0}
             max={3}
+            hardMax={BASIC_FIELD_RANGES.frictionRate.max}
             step={0.1}
             unit="%"
             hint="買賣手續費、基金內扣的管理費和稅金，每年會吃掉一點報酬。指數化投資大約 0.3%～0.5%。"
@@ -135,6 +140,7 @@ export default function BasicTab({
               onChange={(v) => updateBasic("insurancePremium", v)}
               min={0}
               max={20000}
+              hardMax={MAX_MONEY_INPUT}
               step={500}
               unit="元"
               hint="保費每個月從投入的錢扣掉。遇到勾了「保險會理賠」的收入中斷事件，那段期間的損失由保險全額補回。"

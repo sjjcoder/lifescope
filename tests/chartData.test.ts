@@ -3,6 +3,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { CategoryScale, Chart, LinearScale, LineController, LineElement, PointElement } from "chart.js";
+import { fakeCanvas } from "./fakeCanvas.ts";
 
 import { calculateProjection, type BasicParams, type CustomEvent, type YearlyData } from "../lib/calculator.ts";
 import {
@@ -295,6 +296,36 @@ describe("axis labels and plotted values", () => {
     }
   });
 
+  // 曾經的問題：超過 2^53（約 9 千兆）的金額，double 已經表示不了每一元，餘數算出來是誤差，
+  // 刻度變成「9,990,000,000,000,000.134217728 億」「24,999,999,999,999,997,902,848.35184372088832 億」。
+  test("axis labels above Number.MAX_SAFE_INTEGER have no made-up decimals", () => {
+    for (let exp = 16; exp <= 300; exp += 1) {
+      for (const m of [1, 1.5, 2.5, 7.3, 9.99]) {
+        for (const value of [m * 10 ** exp, -m * 10 ** exp]) {
+          const label = formatAxisMoney(value);
+          assert.doesNotMatch(label, /\./, `${value} → ${label}`);
+          assert.doesNotMatch(label, /e[+-]/i, `${value} → ${label}`);
+        }
+      }
+    }
+    assert.equal(formatAxisMoney(9.990000000000001e23), "9,990,000,000,000,000 億");
+    // 2^53 以內照舊留小數
+    assert.equal(formatAxisMoney(1_234_567_800_000_000), "12,345,678 億");
+    assert.equal(formatAxisMoney(1_250_000_000_000_000), "12,500,000 億");
+    assert.equal(formatAxisMoney(150_000_000), "1.5 億");
+  });
+
+  // 圖表摘要（螢幕閱讀器唸的）也用 formatTWD：很大的數字不能唸成科學記號
+  test("chart summaries never contain scientific notation", () => {
+    const huge = 3.884527967770364e30;
+    const summaries = [
+      buildCompareModel([{ year: 50, rentNetWorth: huge, buyNetWorth: huge / 3, rentCumCost: 0, buyCumCost: 0 }])!.summary,
+      buildFanModel([{ year: 30, p10: huge, p25: huge, p50: huge, p75: huge, p90: huge }])!.summary,
+      buildGoalModel([{ year: 30, current: huge, required: huge }], huge)!.summary,
+    ];
+    for (const summary of summaries) assert.doesNotMatch(summary, /e[+-]\d/i, summary);
+  });
+
   test("yAxisSuggestedRange: reference lines are always inside; tiny or all-zero data still spans 1 萬", () => {
     assert.deepEqual(yAxisSuggestedRange([0, 0, 0]), { suggestedMin: undefined, suggestedMax: MIN_AXIS_SPAN });
     assert.deepEqual(yAxisSuggestedRange([null, 0, Number.NaN]), { suggestedMin: undefined, suggestedMax: MIN_AXIS_SPAN });
@@ -350,24 +381,6 @@ describe("reference lines", () => {
 // 曾經的問題：現有資產與月投資額都拉到 0 時，資產全是 0，刻度變成「0、0、0、1 元、1 元、1 元」。
 describe("Y axis ticks drawn by Chart.js", () => {
   Chart.register(LineController, LineElement, PointElement, CategoryScale, LinearScale);
-
-  function fakeCanvas(width: number, height: number): HTMLCanvasElement {
-    const canvas: Record<string, unknown> = { width, height, style: {} };
-    const target: Record<PropertyKey, unknown> = {
-      canvas,
-      measureText: (text: string) => ({ width: String(text).length * 8 }),
-    };
-    // 其他畫圖的方法都當成什麼都不做
-    const context = new Proxy(target, {
-      get: (t, key) => (key in t ? t[key] : () => {}),
-      set: (t, key, value) => {
-        t[key] = value;
-        return true;
-      },
-    });
-    canvas.getContext = () => context;
-    return canvas as unknown as HTMLCanvasElement;
-  }
 
   function tickLabels(values: number[], references: number[] = []): string[] {
     const chart = new Chart(fakeCanvas(600, 340), {

@@ -122,18 +122,38 @@ export function excludedReason(name) {
 export const NOTICES_FILE = "public/third-party-notices.txt";
 
 /**
- * 聲明要列的套件：lockfile 裡正式環境一定會裝的套件（不是 dev、不是 optional、不是 devOptional），同名同版本只列一次。
- * 選用的相依（next 的各平台 SWC 編譯器、sharp 與 libvips）只在建置或圖片最佳化時用，不會送到訪客的瀏覽器
+ * 只在開發／建置時安裝（lockfile 標成 dev），但建置產物裡有它的內容、會送到訪客瀏覽器的套件。這些也要列進聲明檔。
+ * 曾經的問題：聲明檔只列正式相依，漏了 tailwindcss。它的 preflight.css（「*, ::after, ::before { box-sizing: border-box;
+ * margin: 0; … }」等整段重設樣式）與 theme.css 原樣併進網站的 CSS（2026-12 查 .next/static/chunks/*.css），
+ * 檔頭的「tailwindcss … MIT License」註解卻在正式建置時被拿掉。
+ * 加新的建置工具時要想一下：它只是在建置時跑（例如 eslint、typescript、@tailwindcss/postcss 這個外掛本身），
+ * 還是會把自己的程式或樣式放進建置產物？後者要加到這裡。
+ */
+export const SHIPPED_DEV_PACKAGES = [
+  {
+    name: "tailwindcss",
+    reason: "preflight.css、theme.css 原樣併進網站的 CSS，送到瀏覽器（MIT）",
+  },
+];
+
+/**
+ * 聲明要列的套件：
+ * 1. lockfile 裡正式環境一定會裝的套件（不是 dev、不是 optional、不是 devOptional）；
+ * 2. 上面 SHIPPED_DEV_PACKAGES 列的開發套件（建置產物會送到瀏覽器）。
+ * 同名同版本只列一次。選用的相依（next 的各平台 SWC 編譯器、sharp 與 libvips）只在建置或圖片最佳化時用，不會送到訪客的瀏覽器
  * （sharp 的條件見上面的 CONDITIONAL），不列。只看 lockfile，所以 Windows 和 CI（Linux）算出來一樣。
  * @param {Record<string, any> | null | undefined} lockPackages package-lock.json 的 packages 欄位
  * @returns {{ name: string, version: string, license: string, lockPath: string }[]}
  */
 export function noticePackages(lockPackages) {
+  const shippedDev = new Set(SHIPPED_DEV_PACKAGES.map((item) => item.name));
   const byId = new Map();
   for (const [lockPath, entry] of Object.entries(lockPackages ?? {})) {
     if (lockPath === "" || !lockPath.includes("node_modules/")) continue;
-    if (!entry || entry.link === true || entry.dev === true || entry.optional === true || entry.devOptional === true) continue;
+    if (!entry || entry.link === true) continue;
     const name = typeof entry.name === "string" ? entry.name : nameFromLockPath(lockPath);
+    const production = entry.dev !== true && entry.optional !== true && entry.devOptional !== true;
+    if (!production && !shippedDev.has(name)) continue;
     const version = typeof entry.version === "string" ? entry.version : "?";
     const id = `${name}@${version}`;
     if (!byId.has(id)) byId.set(id, { name, version, license: licenseOf(entry), lockPath });
@@ -553,6 +573,11 @@ function main() {
   // ---- 第三方授權聲明 ----
   const noticeFailures = [];
   const expectedNotices = noticePackages(lockPackages);
+  const staleShipped = SHIPPED_DEV_PACKAGES.filter((item) => !expectedNotices.some((pkg) => pkg.name === item.name));
+  if (lockPackages !== null && staleShipped.length > 0) {
+    console.log("");
+    console.log(`提醒：SHIPPED_DEV_PACKAGES 裡的這些套件已經不在 package-lock.json，可考慮從清單移除：${staleShipped.map((item) => item.name).join("、")}`);
+  }
   const noticesPath = join(ROOT, NOTICES_FILE);
   // 讀不到 lockfile 時上面已經警告過，沒有清單可以比對
   if (lockPackages !== null && !existsSync(noticesPath)) {
@@ -578,7 +603,7 @@ function main() {
     console.error("處理方式：執行 npm run notices 重新產生，再一起 commit。");
     process.exitCode = 1;
   } else if (lockPackages !== null) {
-    console.log(`通過：${NOTICES_FILE} 列出了全部 ${expectedNotices.length} 個正式相依的授權。`);
+    console.log(`通過：${NOTICES_FILE} 列出了全部 ${expectedNotices.length} 個套件的授權（正式相依，加上內容會送到瀏覽器的開發套件）。`);
   }
 }
 

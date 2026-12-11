@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useId, useState } from "react";
-import { MAX_MONEY_INPUT, formatMoneyReading } from "@/lib/money";
+import { formatMoneyReading } from "@/lib/money";
 import { expandedSliderMax, snapToRange } from "@/lib/slider";
 import {
   formatNumber,
@@ -132,6 +132,7 @@ export function SliderInput({
   onChange,
   min,
   max,
+  hardMax,
   step,
   unit,
   id,
@@ -141,7 +142,14 @@ export function SliderInput({
   value: number;
   onChange: (v: number) => void;
   min: number;
+  /** 滑桿的最大值（常用的範圍）；數字框可以打得更大，滑桿會跟著放大 */
   max: number;
+  /**
+   * 數字框能打的最大值（＋ 按鈕與放大後的滑桿也不會超過）。每個欄位自己的上限：
+   * 金額用 MAX_MONEY_INPUT（lib/money.ts），百分比與年數用 lib/defaults.ts 的範圍表。
+   * 曾經的問題：不分欄位一律用金額上限 1,000 兆，投資報酬率、比較年數都能打到 1e15，統計卡露出科學記號、分頁卡死。
+   */
+  hardMax: number;
   step: number;
   unit: string;
   id: string;
@@ -170,7 +178,7 @@ export function SliderInput({
     setPrevValue(value);
     setLocalValue(value);
     // 外部帶進來的值不一定經過輸入框的上限（例如以前存的劇本），放大滑桿一律用 expandedSliderMax，不會變成 Infinity
-    if (value > currentMax) setCurrentMax(expandedSliderMax(value));
+    if (value > currentMax) setCurrentMax(expandedSliderMax(value, hardMax));
   }
   if (max !== prevMax) {
     setPrevMax(max);
@@ -191,9 +199,9 @@ export function SliderInput({
   };
 
   const handleIncrement = () => {
-    const newVal = Math.min(MAX_MONEY_INPUT, roundToDecimals(localValue + step, decimals));
+    const newVal = Math.min(hardMax, roundToDecimals(localValue + step, decimals));
     if (newVal > currentMax) {
-      setCurrentMax(expandedSliderMax(newVal));
+      setCurrentMax(expandedSliderMax(newVal, hardMax));
     }
     setLocalValue(newVal);
     onChange(newVal);
@@ -230,7 +238,7 @@ export function SliderInput({
             value={localValue}
             onCommit={(v) => {
               setLocalValue(v);
-              if (v > currentMax) setCurrentMax(expandedSliderMax(v));
+              if (v > currentMax) setCurrentMax(expandedSliderMax(v, hardMax));
               onChange(v < min ? min : v);
             }}
             onDraftChange={isMoney ? setDraft : undefined}
@@ -238,8 +246,9 @@ export function SliderInput({
             ariaDescribedBy={isMoney ? readingId : undefined}
             min={min}
             // 數字框可以打超過滑桿最大值的數字（滑桿會跟著放大），但要有硬上限：打 1.5e308 這類數字時，
-            // 放大後的滑桿上限 Math.ceil(v × 1.5) 會變成 Infinity，白話讀數也不再精確。上限見 lib/money.ts 的 MAX_MONEY_INPUT。
-            max={MAX_MONEY_INPUT}
+            // 放大後的滑桿上限 Math.ceil(v × 1.5) 會變成 Infinity，白話讀數也不再精確。
+            // 上限是這個欄位自己的 hardMax（金額是 MAX_MONEY_INPUT，百分比與年數見 lib/defaults.ts）。
+            max={hardMax}
             decimals={decimals}
             className="input-field text-right !w-32 !py-1 !px-2 number-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           />

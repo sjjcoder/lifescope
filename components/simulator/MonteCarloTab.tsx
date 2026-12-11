@@ -10,6 +10,8 @@ import {
 } from "./SimulatorInputs";
 import LeverageBlock from "./LeverageBlock";
 import { MC_RUN_BUTTON_LABEL, PHASE_LABELS, SHARED_SETTINGS_LABEL } from "@/lib/labels";
+import { MC_FIELD_RANGES } from "@/lib/defaults";
+import { MAX_MONEY_INPUT } from "@/lib/money";
 
 // events[].year 是「第一次大跌之後第幾年」：0 = 你選的那一年，8 = 8 年後
 export const CRISIS_SCENARIOS = [
@@ -109,6 +111,7 @@ export default function MonteCarloTab({
           onChange={(v) => updateBasic("monthlyInvestment", v)}
           min={0}
           max={1000000}
+          hardMax={MAX_MONEY_INPUT}
           step={5000}
           unit="元"
         />
@@ -120,6 +123,7 @@ export default function MonteCarloTab({
           onChange={(v) => updateBasic("monthlyExpense", v)}
           min={0}
           max={1000000}
+          hardMax={MAX_MONEY_INPUT}
           step={5000}
           unit="元"
         />
@@ -141,6 +145,7 @@ export default function MonteCarloTab({
         onChange={(v) => updateMC("volatility", v)}
         min={0}
         max={40}
+        hardMax={MC_FIELD_RANGES.volatility.max}
         step={1}
         unit="%"
         hint="也叫「波動率」。數字越大，好年和壞年差越多。整體股市過去大約 15%，股債各半大約 5～10%。"
@@ -187,6 +192,7 @@ export default function MonteCarloTab({
               onChange={(v) => updateMC("blackSwanYear", v)}
               min={1}
               max={basicParams.investmentYears}
+              hardMax={basicParams.investmentYears}
               step={1}
               unit="年"
               hint="拉動滑桿，決定股災從第幾年開始。"
@@ -199,6 +205,7 @@ export default function MonteCarloTab({
                 onChange={(v) => updateMC("blackSwanDrop", v)}
                 min={10}
                 max={80}
+                hardMax={MC_FIELD_RANGES.blackSwanDrop.max}
                 step={5}
                 unit="%"
               />
@@ -228,6 +235,7 @@ export default function MonteCarloTab({
             onChange={(v) => updateMC("jumpProbability", v)}
             min={1}
             max={20}
+            hardMax={MC_FIELD_RANGES.jumpProbability.max}
             step={1}
             unit="%"
           />
@@ -238,6 +246,7 @@ export default function MonteCarloTab({
             onChange={(v) => updateMC("jumpImpact", v)}
             min={5}
             max={50}
+            hardMax={MC_FIELD_RANGES.jumpImpact.max}
             step={5}
             unit="%"
           />
@@ -264,6 +273,7 @@ export default function MonteCarloTab({
             onChange={(v) => updateMC("dynamicRatio", v)}
             min={5}
             max={50}
+            hardMax={MC_FIELD_RANGES.dynamicRatio.max}
             step={5}
             unit="%"
           />

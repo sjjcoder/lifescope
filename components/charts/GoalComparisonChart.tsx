@@ -1,20 +1,14 @@
 "use client";
 
 import { useMemo } from "react";
-import { buildGoalModel, type GoalModel, type GoalTrajectoryPoint } from "@/lib/chartData";
-import type { ChartColors } from "@/lib/chartTheme";
-import ChartCanvas, { lineDataset, type LegendItem, type LineDataset } from "./ChartCanvas";
+import { buildGoalModel, type GoalTrajectoryPoint } from "@/lib/chartData";
+import { goalDatasets } from "@/lib/chartDatasets";
+import ChartCanvas, { type LegendItem } from "./ChartCanvas";
 import ChartOrTable from "./ChartOrTable";
 
 export type { GoalTrajectoryPoint };
 
-/** 陣列前面的線畫在上面：要達成目標的步調（青綠）在照目前步調（灰）上面，和 Recharts 版相同 */
-function goalDatasets(model: GoalModel, colors: ChartColors): LineDataset[] {
-  return [
-    lineDataset("要達成目標的步調", model.required, colors.primary, colors, { width: 3 }),
-    lineDataset("照目前步調", model.current, colors.muted, colors, { width: 3 }),
-  ];
-}
+// 線的畫法在 lib/chartDatasets.ts 的 goalDatasets。
 
 const GOAL_LEGEND: LegendItem[] = [
   { label: "照目前步調", line: "muted", style: "solid" },

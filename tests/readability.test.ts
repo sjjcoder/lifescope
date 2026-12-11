@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as labels from "../lib/labels.ts";
+import { BASIC_FIELD_RANGES, GOAL_FIELD_RANGES, HOUSING_FIELD_RANGES, MC_FIELD_RANGES, type FieldRange } from "../lib/defaults.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
@@ -197,15 +198,73 @@ describe("jumping from a chart marker to the event settings", () => {
   });
 });
 
+/** components/simulator/ 裡每一個 <SliderInput …/> 的屬性（只取 name="…" 與 name={…} 兩種寫法） */
+function sliderInputs(): { file: string; attrs: Record<string, string> }[] {
+  const dir = join(ROOT, "components", "simulator");
+  const out: { file: string; attrs: Record<string, string> }[] = [];
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".tsx"))) {
+    const source = readFileSync(join(dir, name), "utf8");
+    for (const m of source.matchAll(/<SliderInput\b([\s\S]*?)\/>/g)) {
+      const attrs: Record<string, string> = {};
+      for (const a of m[1].matchAll(/(\w+)=(?:"([^"]*)"|\{([^{}]*(?:\([^()]*\)[^{}]*)*)\})/g)) attrs[a[1]] = a[2] ?? a[3];
+      out.push({ file: name, attrs });
+    }
+  }
+  return out;
+}
+
+const RANGE_TABLES: Record<string, Readonly<Record<string, FieldRange>>> = {
+  BASIC_FIELD_RANGES,
+  HOUSING_FIELD_RANGES,
+  MC_FIELD_RANGES,
+  GOAL_FIELD_RANGES,
+};
+
 describe("money inputs have an upper limit", () => {
   // 曾經的問題：滑桿旁的數字框和人生事件金額沒有上限，打 1.5e308 時滑桿上限變成 Infinity、讀數露出科學記號
-  test("the number box next to each slider is capped at MAX_MONEY_INPUT", () => {
+  test("the number box next to each slider is capped at the field's own hardMax", () => {
     const source = read("components/simulator/SimulatorInputs.tsx");
     const start = source.indexOf("export function SliderInput");
     const block = source.slice(start, source.indexOf("export function", start + 10));
     const input = block.slice(block.indexOf("<FormattedNumberInput"), block.indexOf("/>", block.indexOf("<FormattedNumberInput")));
-    assert.match(input, /\bmax=\{MAX_MONEY_INPUT\}/);
-    assert.match(block, /Math\.min\(MAX_MONEY_INPUT, roundToDecimals\(localValue \+ step/, "＋ 按鈕也不能超過上限");
+    assert.match(input, /\bmax=\{hardMax\}/);
+    assert.match(block, /Math\.min\(hardMax, roundToDecimals\(localValue \+ step/, "＋ 按鈕也不能超過上限");
+    assert.match(block, /\bhardMax: number;/, "每個欄位都要給自己的上限（必填）");
+  });
+
+  // 曾經的問題：滑桿旁的數字框不分欄位，一律用金額上限 1,000 兆。投資報酬率打 200% 時統計卡寫「3.884527967770364e+22 億」，
+  // 比較年數打 5 萬時分頁卡住。現在金額欄位用 MAX_MONEY_INPUT，其他欄位用 lib/defaults.ts 的範圍表（載入劇本也用同一份）。
+  test("every slider has its own hard max: money uses MAX_MONEY_INPUT, percentages and years use the range table", () => {
+    const sliders = sliderInputs();
+    assert.ok(sliders.length >= 30, `找到 ${sliders.length} 個滑桿`);
+    for (const { file, attrs } of sliders) {
+      const where = `${file} ${attrs.id}`;
+      assert.ok(attrs.hardMax, `${where} 沒有 hardMax`);
+      if (attrs.unit === "元") {
+        assert.equal(attrs.hardMax, "MAX_MONEY_INPUT", where);
+        continue;
+      }
+      assert.notEqual(attrs.hardMax, "MAX_MONEY_INPUT", `${where} 不是金額，不能用金額上限`);
+      // 上限跟著別的欄位變（第一次大跌在第幾年 ≤ 計畫年數）：數字框上限和滑桿最大值一樣
+      if (attrs.hardMax === attrs.max) continue;
+      const m = attrs.hardMax.match(/^(\w+_FIELD_RANGES)\.(\w+)\.max$/);
+      assert.ok(m, `${where} 的 hardMax 要取自 lib/defaults.ts 的範圍表：${attrs.hardMax}`);
+      assert.equal(m[2], attrs.id, `${where} 用了別的欄位的範圍`);
+      const range = RANGE_TABLES[m[1]]?.[m[2]];
+      assert.ok(range, `${where}：${m[1]} 沒有 ${m[2]}`);
+      assert.equal(Number(attrs.min), range.min, `${where} 滑桿的最小值要和範圍表一樣（數字框和載入劇本用同一個下限）`);
+      if (/^-?[\d.]+$/.test(attrs.max)) assert.ok(range.max >= Number(attrs.max), `${where} 的上限比滑桿的最大值還小`);
+    }
+  });
+
+  test("the number boxes without a slider take their range from the same table", () => {
+    const page = read("app/simulator/page.tsx");
+    for (const field of ["investmentYears", "annualReturn", "inflationRate", "salaryGrowthRate"]) {
+      const start = page.indexOf(`onChange={(v) => updateBasic("${field}", v)}`);
+      assert.ok(start >= 0, field);
+      const tag = page.slice(start, page.indexOf("/>", start));
+      assert.match(tag, new RegExp(`min=\\{BASIC_FIELD_RANGES\\.${field}\\.min\\} max=\\{BASIC_FIELD_RANGES\\.${field}\\.max\\}`), field);
+    }
   });
 
   // 曾經的問題：外部帶進來的值（載入以前存的劇本）沒有經過輸入框的上限，Math.ceil(value × 1.5) 讓滑桿上限變成 Infinity

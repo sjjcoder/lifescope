@@ -12,6 +12,8 @@ import GoalComparisonChart from "@/components/charts/GoalComparisonChart";
 import type { GoalTrajectoryPoint } from "@/lib/chartData";
 import { SectionHeader, SliderInput, InfoBox, formatNumber } from "./SimulatorInputs";
 import { SHARED_SETTINGS_LABEL, TAB_LABELS } from "@/lib/labels";
+import { GOAL_FIELD_RANGES } from "@/lib/defaults";
+import { MAX_MONEY_INPUT } from "@/lib/money";
 
 const TARGET_ASSET_PRESETS = [
   { label: "2000萬", value: 20000000 },
@@ -96,6 +98,7 @@ export function GoalPlannerInputs({
         onChange={(v) => updateBasic("monthlyInvestment", v)}
         min={0}
         max={1000000}
+        hardMax={MAX_MONEY_INPUT}
         step={5000}
         unit="元"
         hint={`和「${TAB_LABELS.basic}」「${TAB_LABELS.mc}」共用。這裡改了，其他分頁也會跟著改。`}
@@ -109,6 +112,7 @@ export function GoalPlannerInputs({
           onChange={setTargetAssets}
           min={1000000}
           max={200000000}
+          hardMax={MAX_MONEY_INPUT}
           step={1000000}
           unit="元"
         />
@@ -123,6 +127,7 @@ export function GoalPlannerInputs({
           onChange={setTargetYears}
           min={1}
           max={50}
+          hardMax={GOAL_FIELD_RANGES.targetYears.max}
           step={1}
           unit="年"
         />

@@ -2,6 +2,8 @@
 
 import React from "react";
 import { HousingParams, calculateMonthlyMortgage, effectiveGraceYears } from "@/lib/calculator";
+import { HOUSING_FIELD_RANGES } from "@/lib/defaults";
+import { MAX_MONEY_INPUT } from "@/lib/money";
 import {
   SectionHeader,
   SliderInput,
@@ -51,6 +53,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("initialCapital", v)}
         min={1000000}
         max={150000000}
+        hardMax={MAX_MONEY_INPUT}
         step={500000}
         unit="元"
         hint="租屋：全部拿去投資。買房：先付頭期款，剩下的拿去投資。"
@@ -62,6 +65,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("yearsToCompare", v)}
         min={5}
         max={50}
+        hardMax={HOUSING_FIELD_RANGES.yearsToCompare.max}
         step={5}
         unit="年"
       />
@@ -72,6 +76,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("investReturn", v)}
         min={0}
         max={15}
+        hardMax={HOUSING_FIELD_RANGES.investReturn.max}
         step={0.5}
         unit="%"
         hint="沒用到的錢和每月省下的錢，拿去投資的預期報酬率。"
@@ -85,6 +90,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("housePrice", v)}
         min={3000000}
         max={300000000}
+        hardMax={MAX_MONEY_INPUT}
         step={1000000}
         unit="元"
       />
@@ -95,6 +101,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("downPaymentPercent", v)}
         min={10}
         max={50}
+        hardMax={HOUSING_FIELD_RANGES.downPaymentPercent.max}
         step={5}
         unit="%"
       />
@@ -105,6 +112,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("loanRate", v)}
         min={1}
         max={5}
+        hardMax={HOUSING_FIELD_RANGES.loanRate.max}
         step={0.1}
         unit="%"
         hint="首購房貸地板價約 2.185% 起（2026 年，會隨央行利率變動）"
@@ -116,6 +124,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("loanYears", v)}
         min={10}
         max={40}
+        hardMax={HOUSING_FIELD_RANGES.loanYears.max}
         step={5}
         unit="年"
       />
@@ -126,6 +135,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("graceYears", v)}
         min={0}
         max={Math.min(10, housingParams.loanYears - 5)}
+        hardMax={HOUSING_FIELD_RANGES.graceYears.max}
         step={1}
         unit="年"
         hint="寬限期內只付利息、不還本金。期滿後，用剩下的年數每月固定還本金加利息。"
@@ -165,6 +175,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("houseAppreciationRate", v)}
         min={-5}
         max={10}
+        hardMax={HOUSING_FIELD_RANGES.houseAppreciationRate.max}
         step={0.5}
         unit="%"
         hint="保守一點的估法大約 2%～3%。"
@@ -176,6 +187,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("maintenanceRate", v)}
         min={0}
         max={3}
+        hardMax={HOUSING_FIELD_RANGES.maintenanceRate.max}
         step={0.1}
         unit="%"
         hint="大約房價的 0.5%～1%，用來繳房屋稅、地價稅和修繕。"
@@ -189,6 +201,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("monthlyRent", v)}
         min={5000}
         max={500000}
+        hardMax={MAX_MONEY_INPUT}
         step={5000}
         unit="元"
       />
@@ -199,6 +212,7 @@ export default function HousingTab({
         onChange={(v) => updateHousing("rentIncreaseRate", v)}
         min={0}
         max={5}
+        hardMax={HOUSING_FIELD_RANGES.rentIncreaseRate.max}
         step={0.5}
         unit="%"
       />
