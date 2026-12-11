@@ -12,7 +12,7 @@ import {
 } from "./SimulatorInputs";
 import LeverageBlock from "./LeverageBlock";
 import { BASIC_PANEL_LABEL } from "@/lib/labels";
-import { BASIC_FIELD_RANGES } from "@/lib/defaults";
+import { BASIC_FIELD_RANGES, EVENT_FIELD_RANGES, clampToRange } from "@/lib/defaults";
 import { MAX_MONEY_INPUT, clampMoneyInput } from "@/lib/money";
 
 // 事件表單的小標籤（第、年、每年金額…）：≥ 15px、顏色用 --text-secondary（易讀標準：不用 opacity 淡化文字）
@@ -227,7 +227,11 @@ export default function BasicTab({
                         type="number"
                         aria-label={`事件 ${i + 1} 發生在第幾年`}
                         value={ev.year}
-                        onChange={(e) => updateEvent(i, { year: Math.max(1, Number(e.target.value)) })}
+                        // 整數年、夾在第 1～50 年（lib/defaults.ts 的 EVENT_FIELD_RANGES，載入劇本也用同一份）。
+                        // 曾經的問題：只有 Math.max(1, …)，打 1e400 會存成 Infinity，打 2.5 的單次事件永遠不會發生
+                        onChange={(e) => updateEvent(i, { year: clampToRange(Math.ceil(Number(e.target.value)), EVENT_FIELD_RANGES.year) })}
+                        min={EVENT_FIELD_RANGES.year.min}
+                        max={EVENT_FIELD_RANGES.year.max}
                         className="input-field !w-20 !py-1 !px-2 text-center"
                       />
                       <span className={fieldLabelClass} style={fieldLabelStyle}>年</span>
@@ -284,10 +288,11 @@ export default function BasicTab({
                             type="number"
                             aria-label={`事件 ${i + 1} 持續幾年`}
                             value={ev.duration || 1}
-                            onChange={(e) => updateEvent(i, { duration: Math.max(1, Math.min(10, Number(e.target.value))) })}
+                            // 整數年、1～10 年，和載入劇本同一份範圍（EVENT_FIELD_RANGES）
+                            onChange={(e) => updateEvent(i, { duration: clampToRange(Math.ceil(Number(e.target.value)), EVENT_FIELD_RANGES.duration) })}
                             className="input-field !w-16 !py-1 !px-1 text-center"
-                            min={1}
-                            max={10}
+                            min={EVENT_FIELD_RANGES.duration.min}
+                            max={EVENT_FIELD_RANGES.duration.max}
                           />
                           <span className={fieldLabelClass} style={fieldLabelStyle}>年</span>
                         </div>

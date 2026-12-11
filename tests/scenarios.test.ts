@@ -6,14 +6,18 @@
 import { beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import type { BasicParams, MCParams } from "../lib/calculator.ts";
+import type { BasicParams, CustomEvent, MCParams } from "../lib/calculator.ts";
 import { calculateProjection } from "../lib/calculator.ts";
 import {
   BASIC_FIELD_RANGES,
   DEFAULT_BASIC_PARAMS,
   DEFAULT_HOUSING_PARAMS,
+  DEFAULT_MC_PARAMS,
+  EVENT_FIELD_RANGES,
   HOUSING_FIELD_RANGES,
+  LIFE_STAGE_RANGES,
   MC_FIELD_RANGES,
+  clampToRange,
   type FieldRange,
 } from "../lib/defaults.ts";
 import { MAX_MONEY_INPUT } from "../lib/money.ts";
@@ -384,7 +388,7 @@ describe("loading a saved scenario (toLoaded*)", () => {
     assert.equal(housing.houseAppreciationRate, HOUSING_FIELD_RANGES.houseAppreciationRate.min);
 
     const mc = toLoadedMcParams(
-      { ...DEFAULT_MC, blackSwanYear: 5 },
+      { ...DEFAULT_MC_PARAMS, blackSwanYear: 5 },
       { volatility: 1e9, blackSwanYear: 1e9, blackSwanDrop: 250, jumpProbability: 0, jumpImpact: 1e9, dynamicRatio: -5 },
     );
     assert.equal(mc.volatility, MC_FIELD_RANGES.volatility.max);
@@ -412,7 +416,7 @@ describe("loading a saved scenario (toLoaded*)", () => {
     for (const [key, range] of Object.entries(HOUSING_FIELD_RANGES)) {
       assert.ok(inside(DEFAULT_HOUSING_PARAMS[key as keyof typeof DEFAULT_HOUSING_PARAMS], range), `DEFAULT_HOUSING_PARAMS.${key}`);
     }
-    for (const [key, range] of Object.entries(MC_FIELD_RANGES)) assert.ok(inside(DEFAULT_MC[key as keyof MCParams], range), `MC ${key}`);
+    for (const [key, range] of Object.entries(MC_FIELD_RANGES)) assert.ok(inside(DEFAULT_MC_PARAMS[key as keyof MCParams], range), `MC ${key}`);
     for (const range of [...Object.values(BASIC_FIELD_RANGES), ...Object.values(HOUSING_FIELD_RANGES), ...Object.values(MC_FIELD_RANGES)]) {
       assert.ok(Object.isFrozen(range), "範圍表不能被改");
     }
@@ -428,7 +432,76 @@ describe("loading a saved scenario (toLoaded*)", () => {
         .sort();
     assert.deepEqual(numberFields(DEFAULT_BASIC_PARAMS), Object.keys(BASIC_FIELD_RANGES).sort());
     assert.deepEqual(numberFields(DEFAULT_HOUSING_PARAMS), Object.keys(HOUSING_FIELD_RANGES).sort());
-    assert.deepEqual(numberFields(DEFAULT_MC), Object.keys(MC_FIELD_RANGES).sort());
+    assert.deepEqual(numberFields(DEFAULT_MC_PARAMS), Object.keys(MC_FIELD_RANGES).sort());
+  });
+
+  test("clampToRange: NaN falls back, infinities go to the ends", () => {
+    const r = { min: 1, max: 10 };
+    assert.equal(clampToRange(Number.NaN, r), 1);
+    assert.equal(clampToRange(Number.NaN, r, 5), 5);
+    assert.equal(clampToRange(Number.POSITIVE_INFINITY, r), 10, "輸入框打 1e400 是 Infinity，夾到上限");
+    assert.equal(clampToRange(Number.NEGATIVE_INFINITY, r), 1);
+    assert.equal(clampToRange(4.5, r), 4.5);
+  });
+
+  // 曾經的問題：事件的年份與持續年數載入時只檢查是不是數字。第 0 年的事件試算不會計入，表格與提示框卻寫「現在（第 0 年）買車：合計 0 元」；
+  // 持續 50 年的收入中斷，輸入框顯示超過上限 10 的數字；年份 1e9 也原樣放進輸入框。
+  test("life event years and durations are whole numbers inside the input ranges", () => {
+    const loaded = toLoadedBasicParams({
+      customEvents: [
+        { year: 0, name: "第 0 年", amount: -1 },
+        { year: 1e9, name: "很遠", amount: -1, type: "interruption", duration: 3 },
+        { year: 3, name: "很久", amount: -1, type: "interruption", duration: 50 },
+        { year: 2.4, name: "小數", amount: -1 },
+        { year: 5, name: "持續小數", amount: -1, type: "interruption", duration: 2.5 },
+      ],
+    }).customEvents!;
+    for (const e of loaded) {
+      assert.ok(Number.isInteger(e.year) && e.year >= EVENT_FIELD_RANGES.year.min && e.year <= EVENT_FIELD_RANGES.year.max, `${e.name} 年份 ${e.year}`);
+      assert.ok(Number.isInteger(e.duration) && e.duration! >= 1 && e.duration! <= EVENT_FIELD_RANGES.duration.max, `${e.name} 持續 ${e.duration}`);
+    }
+    assert.deepEqual(loaded.map((e) => [e.year, e.duration]), [[1, 1], [50, 10], [3, 10], [3, 1], [5, 3]]);
+  });
+
+  // 換成整數時照引擎的規則（isEventActiveInYear：收入中斷算 [年份, 年份 + 持續) 之間的每一個整數年），這些存檔算出來和以前一樣
+  test("whole-number years keep the years the engine used to count for these saved events", () => {
+    const base = { ...DEFAULT_BASIC_PARAMS, investmentYears: 30, isEventsEnabled: true, customEvents: [] as CustomEvent[] };
+    const shapes: CustomEvent[][] = [
+      [{ year: 5, name: "整數", amount: -800_000, type: "interruption", duration: 3 }],
+      [{ year: 2.4, name: "小數開始", amount: -300_000, type: "interruption", duration: 3 }],
+      [{ year: 2.4, name: "小數開始、小數持續", amount: -300_000, type: "interruption", duration: 2.4 }],
+      [{ year: 5, name: "持續小數", amount: -300_000, type: "interruption", duration: 2.5 }],
+      [{ year: -2, name: "第 1 年以前開始", amount: -300_000, type: "interruption", duration: 5 }],
+      [{ year: 0, name: "第 0 年開始", amount: -300_000, type: "interruption", duration: 3 }],
+      [{ year: 7, name: "單次", amount: -800_000, type: "one-time", duration: 1 }],
+    ];
+    for (const events of shapes) {
+      const saved = { ...base, customEvents: events };
+      const whenSaved = calculateProjection(saved);
+      const loaded = calculateProjection(toLoadedBasicParams(saved));
+      assert.deepEqual(loaded, whenSaved, events[0].name);
+    }
+  });
+
+  test("life stage end years are clamped to 1–50 like the input box", () => {
+    const loaded = toLoadedLifeStages([
+      { endYear: 0, familySize: 1 },
+      { endYear: 30, familySize: 3 },
+      { endYear: 1e9, familySize: 2 },
+    ]);
+    assert.deepEqual(loaded?.map((s) => s.endYear), [LIFE_STAGE_RANGES.endYear.min, 30, LIFE_STAGE_RANGES.endYear.max]);
+  });
+
+  // 曾經的問題（夾範圍時帶進來的）：引擎把借款年限 0 當成沒有借款；年限的範圍是 1～40，夾範圍把 0 變成 1，
+  // 「借 100 萬、年限 0」（等於沒借）的劇本載入後變成一筆 1 年期的借款，頁面也依金額打開槓桿開關。
+  test("a loan with a term of 0 years (no loan, as the engine sees it) stays no loan", () => {
+    const saved = { ...DEFAULT_BASIC_PARAMS, customEvents: [], leverageAmount: 1_000_000, leverageRate: 3, leverageYears: 0 };
+    const loaded = toLoadedBasicParams(saved);
+    assert.equal(loaded.leverageAmount, 0, "頁面依金額決定要不要打開槓桿開關");
+    assert.equal(loaded.leverageYears, BASIC_FIELD_RANGES.leverageYears.min);
+    assert.deepEqual(calculateProjection(loaded), calculateProjection(saved), "算出來和存檔當時一樣（沒有借款）");
+    // 有年限的借款不受影響
+    assert.equal(toLoadedBasicParams({ ...saved, leverageYears: 7 }).leverageAmount, 1_000_000);
   });
 
   test("null (a saved NaN), strings and other wrong types fall back to the default", () => {
@@ -525,21 +598,6 @@ describe("loading a saved scenario (toLoaded*)", () => {
     assert.equal(toLoadedLifeStages(undefined), null);
   });
 });
-
-/** app/simulator/page.tsx 的 mcParams 初始值（1,000 種未來試算）；頁面的初始值改了要跟著改 */
-const DEFAULT_MC: MCParams = {
-  phase: "accumulation",
-  volatility: 15,
-  isScenarioEnabled: false,
-  scenarioId: "custom",
-  blackSwanYear: 5,
-  blackSwanDrop: 30,
-  isJumpEnabled: false,
-  jumpProbability: 5,
-  jumpImpact: 20,
-  isDynamic: false,
-  dynamicRatio: 20,
-};
 
 function deepFrozen<T>(value: T): T {
   if (value && typeof value === "object") {

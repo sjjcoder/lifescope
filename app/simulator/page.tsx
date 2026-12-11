@@ -39,7 +39,7 @@ import {
   toLoadedMcParams,
   Scenario,
 } from "@/lib/scenarios";
-import { BASIC_FIELD_RANGES, newDefaultBasicParams, newDefaultHousingParams } from "@/lib/defaults";
+import { BASIC_FIELD_RANGES, LIFE_STAGE_RANGES, clampToRange, newDefaultBasicParams, newDefaultHousingParams, newDefaultMcParams } from "@/lib/defaults";
 import {
   TAB_ORDER,
   type TabId,
@@ -224,19 +224,8 @@ function SimulatorContent() {
   // Housing params（預設值在 lib/defaults.ts）
   const [housingParams, setHousingParams] = useState<HousingParams>(newDefaultHousingParams);
 
-  const [mcParams, setMcParams] = useState<MCParams>({
-    phase: "accumulation",
-    volatility: 15,
-    isScenarioEnabled: false,
-    scenarioId: "custom",
-    blackSwanYear: 5, // 滑桿最小值是 1；若為 0 會讓劇本靜默不生效
-    blackSwanDrop: 30,
-    isJumpEnabled: false,
-    jumpProbability: 5,
-    jumpImpact: 20,
-    isDynamic: false,
-    dynamicRatio: 20,
-  });
+  // 預設值在 lib/defaults.ts（tests/scenarios.test.ts 用同一份檢查範圍）
+  const [mcParams, setMcParams] = useState<MCParams>(newDefaultMcParams);
   const [mcResult, setMcResult] = useState<MCResult | null>(null);
   // 按下試算當時選的階段：結果摘要的說法跟著「那一次」走，不跟著之後又切換的按鈕
   const [mcResultPhase, setMcResultPhase] = useState<MCParams["phase"]>("accumulation");
@@ -683,9 +672,9 @@ function SimulatorContent() {
                             type="number"
                             aria-label={`${STAGE_LABELS[i]} 持續到第幾年`}
                             value={stage.endYear}
-                            onChange={(e) => { const v = [...lifeStages]; v[i] = {...v[i], endYear: Math.max(1, Math.min(50, Number(e.target.value)))}; setLifeStages(v); }}
+                            onChange={(e) => { const v = [...lifeStages]; v[i] = {...v[i], endYear: clampToRange(Number(e.target.value), LIFE_STAGE_RANGES.endYear)}; setLifeStages(v); }}
                             className="input-field !w-20 !py-1 !px-2 text-center"
-                            min={1} max={50}
+                            min={LIFE_STAGE_RANGES.endYear.min} max={LIFE_STAGE_RANGES.endYear.max}
                           />
                           <span className="text-sm shrink-0" style={{ color: "var(--text-secondary)" }}>年</span>
                         </div>
