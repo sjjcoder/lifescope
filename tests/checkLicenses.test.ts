@@ -1,16 +1,22 @@
 // scripts/check-licenses.mjs 的授權判斷測試。執行：npm test
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  FONT_NOTICES,
   IMAGE_IMPORT,
   SHIPPED_DEV_PACKAGES,
   excludedReason,
+  findGoogleFonts,
+  fontNoticeHeading,
+  fontNoticeProblems,
+  licenseBody,
+  readLicenseText,
   findImageImports,
   isAllowed,
   licenseOf,
@@ -187,6 +193,10 @@ function tempRepo(prefix: string) {
     lock: (packages: Record<string, unknown>) =>
       writeFileSync(join(dir, "package-lock.json"), JSON.stringify({ lockfileVersion: 3, packages: { "": { name: "x" }, ...packages } })),
     notices: (text: string) => writeFileSync(join(dir, "public", "third-party-notices.txt"), text),
+    write: (path: string, text: string) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    },
     run: () => spawnSync(process.execPath, [join(dir, "scripts", "check-licenses.mjs")], { encoding: "utf8" }),
     remove: () => rmSync(dir, { recursive: true, force: true }),
   };
@@ -299,5 +309,107 @@ describe("third-party notices", () => {
   test("the footer links to the notices file", () => {
     const footer = readFileSync(join(ROOT, "components", "layout", "Footer.tsx"), "utf8");
     assert.match(footer, /<a href="\/third-party-notices\.txt"[^>]*>第三方套件授權<\/a>/);
+  });
+});
+
+// 曾經的問題：Inter 由 next/font/google 在建置時下載、自託管成 .woff2 送給每位訪客，聲明檔卻只看 package-lock.json，
+// 沒有 Inter 的著作權與 SIL OFL 1.1 全文（OFL 第 2 條要求散布時附上）。建置出來的 .woff2 沒有內嵌授權文字，CSS 也沒有授權註解。
+describe("self-hosted fonts in the notices", () => {
+  const OFL = readFileSync(join(ROOT, "licenses", "OFL-1.1.txt"), "utf8");
+  const inter = FONT_NOTICES.find((font) => font.family === "Inter")!;
+  const readOfl = (license: string) => (license === "OFL-1.1" ? OFL : null);
+
+  test("licenses/OFL-1.1.txt is the OFL 1.1 text only, after a line saying where it came from", () => {
+    const lines = OFL.replace(/\r\n/g, "\n").split("\n");
+    assert.equal(lines[0], "SIL Open Font License 1.1 全文，取自官方發布文字；字型著作權見第三方授權聲明（public/third-party-notices.txt）。");
+    const body = licenseBody(OFL);
+    assert.ok(body.startsWith("SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007\n"), body.slice(0, 80));
+    assert.ok(body.endsWith("OTHER DEALINGS IN THE FONT SOFTWARE."), "到 DISCLAIMER 結尾為止");
+    for (const part of ["PREAMBLE", "DEFINITIONS", "PERMISSION & CONDITIONS", "TERMINATION", "DISCLAIMER"]) assert.ok(body.includes(`\n${part}\n`), part);
+    // 只有 OFL 本文：來源檔（fontTools 的 LICENSE.external）裡其他字型的著作權與其他授權都沒有帶進來
+    assert.doesNotMatch(body, /Iosevka|Elsevier|Copyright \(c\)|=====/);
+    assert.equal(body.match(/SIL OPEN FONT LICENSE/g)?.length, 1);
+  });
+
+  test("licenses/ is kept in git and is not served as a site file", () => {
+    const ignored = readFileSync(join(ROOT, ".gitignore"), "utf8")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    for (const pattern of ignored) assert.doesNotMatch(pattern, /^\/?licenses\b|^\*\.txt$|^\*$/, `.gitignore 的 ${pattern} 會把 licenses/ 擋在版控外`);
+    // 網站只送 public/ 與建置產物；全文透過 public/third-party-notices.txt 公開
+    assert.ok(!readdirSync(join(ROOT, "public")).includes("licenses"));
+  });
+
+  test("findGoogleFonts lists the next/font/google families the site imports", () => {
+    assert.deepEqual(findGoogleFonts(ROOT), ["Inter"]);
+    const dir = mkdtempSync(join(tmpdir(), "lifescope-fonts-"));
+    try {
+      mkdirSync(join(dir, "app"));
+      mkdirSync(join(dir, "tests"));
+      writeFileSync(join(dir, "app", "layout.tsx"), 'import { Inter, Noto_Sans_TC as Noto } from "next/font/google";\n');
+      writeFileSync(join(dir, "app", "other.tsx"), "import {\n  Inter,\n  Roboto_Mono,\n} from 'next/font/google';\n");
+      writeFileSync(join(dir, "app", "local.tsx"), 'import localFont from "next/font/local";\n');
+      writeFileSync(join(dir, "tests", "x.test.ts"), 'import { Lora } from "next/font/google";\n');
+      assert.deepEqual(findGoogleFonts(dir), ["Inter", "Noto Sans TC", "Roboto Mono"], "tests/ 不會隨網站送出，不算");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the font section has its own heading, the font's copyright and the full license text", () => {
+    const text = renderNotices([], () => ({ license: [], notice: [], manifest: {} }), [{ font: inter, licenseText: OFL }]);
+    assert.equal(fontNoticeHeading(inter), "字型：Inter（next/font/google 自託管）");
+    assert.match(text, /\n字型：Inter（next\/font\/google 自託管）\n授權：OFL-1\.1\n網址：https:\/\/github\.com\/rsms\/inter\n/);
+    assert.ok(text.includes(`${inter.copyright}\n\n${licenseBody(OFL)}`));
+    assert.ok(!text.includes("逐字複製自"), "授權檔開頭說明出處的那幾行不放進聲明檔");
+    assert.match(text, /共 0 個套件、1 種字型/);
+    assert.deepEqual(noticesProblems(text, []), { missing: [], extra: [] }, "「字型：」不會被當成 npm 套件");
+    assert.deepEqual(fontNoticeProblems(text, ["Inter"], readOfl), []);
+  });
+
+  test("fontNoticeProblems reports a missing font, copyright or license text, and fonts no longer used", () => {
+    const complete = renderNotices([], () => ({ license: [], notice: [], manifest: {} }), [{ font: inter, licenseText: OFL }]);
+    assert.deepEqual(fontNoticeProblems("", ["Inter"], readOfl), ["public/third-party-notices.txt 沒有列到字型：Inter"]);
+    assert.match(fontNoticeProblems(complete.replace(inter.copyright, ""), ["Inter"], readOfl).join(), /沒有著作權聲明/);
+    assert.match(fontNoticeProblems(complete.replace("PREAMBLE", "PREAMBL"), ["Inter"], readOfl).join(), /沒有附 OFL-1\.1 授權全文/);
+    assert.match(fontNoticeProblems(complete, ["Inter"], () => null).join(), /找不到 OFL-1\.1 的授權全文（licenses\/OFL-1\.1\.txt）/);
+    assert.deepEqual(fontNoticeProblems(complete, [], readOfl), ["public/third-party-notices.txt 列了已經不用的字型：Inter"]);
+    assert.match(fontNoticeProblems(complete, ["Inter", "Lora"], readOfl).join(), /字型 Lora（next\/font\/google），scripts\/check-licenses\.mjs 的 FONT_NOTICES 沒有它/);
+    // Windows 上換成 CRLF 照樣認得
+    assert.deepEqual(fontNoticeProblems(complete.replace(/\n/g, "\r\n"), ["Inter"], readOfl), []);
+  });
+
+  test("the copyright line matches the font files the build serves", () => {
+    // .next/static/media/*.woff2 的 name 表 ID 0（2026-12 用 Inter 4.001 解出來）。改了這一行要重新從字型檔確認，不能憑記憶
+    assert.equal(inter.copyright, "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)");
+    assert.equal(inter.license, "OFL-1.1");
+    assert.equal(readLicenseText("OFL-1.1", ROOT), OFL);
+    assert.equal(readLicenseText("no-such-license", ROOT), null);
+  });
+
+  test("the committed notices file has every self-hosted font with its copyright and full license", () => {
+    const text = readFileSync(join(ROOT, "public", "third-party-notices.txt"), "utf8");
+    assert.deepEqual(fontNoticeProblems(text, findGoogleFonts(ROOT), (license) => readLicenseText(license, ROOT)), [], "執行 npm run notices 重新產生");
+  });
+
+  test("the check fails when a self-hosted font is missing from the notices", () => {
+    const root = tempRepo("lifescope-license-fonts-");
+    try {
+      root.lock({ "node_modules/chart.js": { version: "4.6.2", license: "MIT" } });
+      root.write("app/layout.tsx", 'import { Inter } from "next/font/google";\n');
+      root.write("licenses/OFL-1.1.txt", OFL);
+      root.notices("套件：chart.js@4.6.2\n");
+      const missing = root.run();
+      assert.equal(missing.status, 1, missing.stdout + missing.stderr);
+      assert.match(missing.stderr, /沒有列到字型：Inter/);
+
+      root.notices(`套件：chart.js@4.6.2\n\n${"-".repeat(80)}\n${fontNoticeHeading(inter)}\n${inter.copyright}\n\n${licenseBody(OFL)}\n`);
+      const ok = root.run();
+      assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+      assert.match(ok.stdout, /附上了自託管字型（Inter）的著作權與授權全文/);
+    } finally {
+      root.remove();
+    }
   });
 });

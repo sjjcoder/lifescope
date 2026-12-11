@@ -504,6 +504,19 @@ describe("loading a saved scenario (toLoaded*)", () => {
     assert.equal(toLoadedBasicParams({ ...saved, leverageYears: 7 }).leverageAmount, 1_000_000);
   });
 
+  // 曾經的問題：信貸利率的範圍是 1～16%（滑桿從 fc8f6e9 起最小值就是 1，沒有理由），夾範圍把 0% 變成 1%。
+  // 三個試算引擎都把 0% 當成零利率借款（只還本金），所以 0% 的劇本載入後每月還款、期末資產都變了。
+  test("a 0% loan stays 0%, and loads with the same numbers as when it was saved", () => {
+    const saved = { ...DEFAULT_BASIC_PARAMS, customEvents: [], leverageAmount: 1_000_000, leverageRate: 0, leverageYears: 7 };
+    const loaded = toLoadedBasicParams(saved);
+    assert.equal(loaded.leverageRate, 0);
+    assert.equal(loaded.leverageAmount, 1_000_000);
+    assert.deepEqual(calculateProjection(loaded), calculateProjection(saved));
+    assert.equal(BASIC_FIELD_RANGES.leverageRate.min, 0, "輸入框也打得出 0%");
+    // 負的利率沒有意義，照樣夾到 0
+    assert.equal(toLoadedBasicParams({ ...saved, leverageRate: -2 }).leverageRate, 0);
+  });
+
   test("null (a saved NaN), strings and other wrong types fall back to the default", () => {
     const loaded = toLoadedBasicParams({
       annualReturn: null,
