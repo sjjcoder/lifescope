@@ -8,7 +8,14 @@ import assert from "node:assert/strict";
 
 import type { BasicParams, MCParams } from "../lib/calculator.ts";
 import { calculateProjection } from "../lib/calculator.ts";
-import { DEFAULT_BASIC_PARAMS, DEFAULT_HOUSING_PARAMS } from "../lib/defaults.ts";
+import {
+  BASIC_FIELD_RANGES,
+  DEFAULT_BASIC_PARAMS,
+  DEFAULT_HOUSING_PARAMS,
+  HOUSING_FIELD_RANGES,
+  MC_FIELD_RANGES,
+  type FieldRange,
+} from "../lib/defaults.ts";
 import { MAX_MONEY_INPUT } from "../lib/money.ts";
 import {
   canSaveMore,
@@ -272,7 +279,8 @@ describe("loading a saved scenario (toLoaded*)", () => {
       april,
       // 2026-04-25（fc8f6e9）：加上借款，還沒有續借頻率
       leverage: { ...april, salaryGrowthRate: 2, leverageAmount: 1_000_000, leverageRate: 2.5, leverageYears: 7 },
-      // 2026-04-30（2c90ae8）：有人生事件、還沒有「開啟人生事件」開關（引擎從 05-01 起把沒有開關的事件當成關閉）
+      // 2026-04-30（2c90ae8）：有人生事件、還沒有「開啟人生事件」開關。當時的引擎一律把事件算進去
+      // （05-01 加上開關後，引擎才把「沒有開關」當成關閉），所以存檔當時的數字要用 isEventsEnabled: true 算，見下面 engineWhenSaved
       eventsNoSwitch: { ...april, salaryGrowthRate: 1, customEvents: [{ year: 5, name: "買車", amount: -800_000 }] },
       // 2026-05-01（91175c9）～06-07：有開關，還沒有摩擦成本、保險、理專
       eventsSwitch: {
@@ -286,11 +294,25 @@ describe("loading a saved scenario (toLoaded*)", () => {
         customEvents: [{ year: 5, name: "買車", amount: -800_000, type: "one-time", duration: 1 }],
       },
     };
+    // 存檔當時的引擎怎麼算：2c90ae8 的 calculateProjection 沒有開關，事件一律計入
+    const engineWhenSaved: Record<string, Partial<BasicParams>> = { eventsNoSwitch: { isEventsEnabled: true } };
     for (const [name, saved] of Object.entries(shapes)) {
-      const whenSaved = calculateProjection(saved as unknown as BasicParams);
+      const whenSaved = calculateProjection({ ...(saved as unknown as BasicParams), ...engineWhenSaved[name] });
       const loaded = calculateProjection(toLoadedBasicParams(saved));
       assert.deepEqual(loaded, whenSaved, name);
     }
+  });
+
+  // 曾經的問題：2026-04-30 存的劇本有事件、沒有開關，載入後事件被關掉，期末資產多了約 434 萬（第 5 年買車 80 萬那筆沒扣）。
+  test("a scenario saved with events but before the events switch existed loads with events on", () => {
+    const saved = { investmentYears: 30, customEvents: [{ year: 5, name: "買車", amount: -800_000 }] };
+    assert.equal(toLoadedBasicParams(saved).isEventsEnabled, true);
+    // 有存開關的劇本照存的值，關掉的就是關掉
+    assert.equal(toLoadedBasicParams({ ...saved, isEventsEnabled: false }).isEventsEnabled, false);
+    // 沒有開關、也沒有（有效的）事件：維持預設的關閉
+    assert.equal(toLoadedBasicParams({ investmentYears: 30 }).isEventsEnabled, false);
+    assert.equal(toLoadedBasicParams({ customEvents: [] }).isEventsEnabled, false);
+    assert.equal(toLoadedBasicParams({ customEvents: [{ name: "沒有年份", amount: -1 }] }).isEventsEnabled, false);
   });
 
   test("a raise that was saved but is broken (null from a saved NaN) uses the screen default", () => {
@@ -329,6 +351,84 @@ describe("loading a saved scenario (toLoaded*)", () => {
     assert.equal(housing.housePrice, MAX_MONEY_INPUT);
     assert.equal(housing.monthlyRent, -MAX_MONEY_INPUT);
     assert.equal(housing.loanYears, 30);
+  });
+
+  // 曾經的問題：載入時只夾金額，百分比與年數原樣放進畫面。投資報酬率 1e9%、比較年數 1e9 讓統計卡露出科學記號、分頁卡死。
+  // 範圍和輸入框同一份（lib/defaults.ts），載入後的值一定是輸入框打得出來的值。
+  test("percentages and years loaded from a scenario are clamped to the same ranges as the input boxes", () => {
+    const basic = toLoadedBasicParams({
+      annualReturn: 1e6,
+      investmentYears: 1e6,
+      inflationRate: -3,
+      salaryGrowthRate: 99,
+      leverageRate: 1e9,
+      leverageYears: 0,
+      leverageRecurYears: 1e9,
+      frictionRate: 1e9,
+    });
+    assert.equal(basic.annualReturn, BASIC_FIELD_RANGES.annualReturn.max);
+    assert.equal(basic.investmentYears, BASIC_FIELD_RANGES.investmentYears.max);
+    assert.equal(basic.inflationRate, BASIC_FIELD_RANGES.inflationRate.min);
+    assert.equal(basic.salaryGrowthRate, BASIC_FIELD_RANGES.salaryGrowthRate.max);
+    assert.equal(basic.leverageRate, BASIC_FIELD_RANGES.leverageRate.max);
+    assert.equal(basic.leverageYears, BASIC_FIELD_RANGES.leverageYears.min);
+    assert.equal(basic.leverageRecurYears, BASIC_FIELD_RANGES.leverageRecurYears.max);
+    assert.equal(basic.frictionRate, BASIC_FIELD_RANGES.frictionRate.max);
+
+    const housing = toLoadedHousingParams({ yearsToCompare: 1e9, investReturn: 1e9, downPaymentPercent: 500, loanYears: 1, graceYears: 99, houseAppreciationRate: -50 });
+    assert.equal(housing.yearsToCompare, HOUSING_FIELD_RANGES.yearsToCompare.max);
+    assert.equal(housing.investReturn, HOUSING_FIELD_RANGES.investReturn.max);
+    assert.equal(housing.downPaymentPercent, 100);
+    assert.equal(housing.loanYears, HOUSING_FIELD_RANGES.loanYears.min);
+    assert.equal(housing.graceYears, HOUSING_FIELD_RANGES.graceYears.max);
+    assert.equal(housing.houseAppreciationRate, HOUSING_FIELD_RANGES.houseAppreciationRate.min);
+
+    const mc = toLoadedMcParams(
+      { ...DEFAULT_MC, blackSwanYear: 5 },
+      { volatility: 1e9, blackSwanYear: 1e9, blackSwanDrop: 250, jumpProbability: 0, jumpImpact: 1e9, dynamicRatio: -5 },
+    );
+    assert.equal(mc.volatility, MC_FIELD_RANGES.volatility.max);
+    assert.equal(mc.blackSwanYear, MC_FIELD_RANGES.blackSwanYear.max);
+    assert.equal(mc.blackSwanDrop, 100);
+    assert.equal(mc.jumpProbability, MC_FIELD_RANGES.jumpProbability.min);
+    assert.equal(mc.jumpImpact, 100);
+    assert.equal(mc.dynamicRatio, MC_FIELD_RANGES.dynamicRatio.min);
+  });
+
+  test("values inside the ranges load unchanged, and every default is inside its range", () => {
+    const inRange = { annualReturn: 6.5, investmentYears: 25, inflationRate: 1.5, salaryGrowthRate: 0, leverageRate: 3.2, frictionRate: 0.5 };
+    const basic = toLoadedBasicParams(inRange);
+    for (const [key, value] of Object.entries(inRange)) assert.equal(basic[key as keyof BasicParams], value, key);
+    const housing = toLoadedHousingParams({ yearsToCompare: 35, investReturn: 6, houseAppreciationRate: -2, graceYears: 2.5 });
+    assert.deepEqual(
+      [housing.yearsToCompare, housing.investReturn, housing.houseAppreciationRate, housing.graceYears],
+      [35, 6, -2, 2.5],
+      "寬限期的小數由畫面說明（HousingTab 的 graceNote），載入時不改",
+    );
+    const inside = (value: unknown, range: FieldRange) => typeof value === "number" && value >= range.min && value <= range.max;
+    for (const [key, range] of Object.entries(BASIC_FIELD_RANGES)) {
+      assert.ok(inside(DEFAULT_BASIC_PARAMS[key as keyof BasicParams], range), `DEFAULT_BASIC_PARAMS.${key}`);
+    }
+    for (const [key, range] of Object.entries(HOUSING_FIELD_RANGES)) {
+      assert.ok(inside(DEFAULT_HOUSING_PARAMS[key as keyof typeof DEFAULT_HOUSING_PARAMS], range), `DEFAULT_HOUSING_PARAMS.${key}`);
+    }
+    for (const [key, range] of Object.entries(MC_FIELD_RANGES)) assert.ok(inside(DEFAULT_MC[key as keyof MCParams], range), `MC ${key}`);
+    for (const range of [...Object.values(BASIC_FIELD_RANGES), ...Object.values(HOUSING_FIELD_RANGES), ...Object.values(MC_FIELD_RANGES)]) {
+      assert.ok(Object.isFrozen(range), "範圍表不能被改");
+    }
+  });
+
+  // 每一個不是金額、也不是開關的數字欄位都要有範圍；少了一個，那個欄位載入時就不會被夾住
+  test("every number field that is not money has a range", () => {
+    const money = new Set(["currentAssets", "monthlyIncome", "monthlyExpense", "monthlyInvestment", "leverageAmount", "insurancePremium", "initialCapital", "housePrice", "monthlyRent"]);
+    const numberFields = (params: object) =>
+      Object.entries(params)
+        .filter(([key, value]) => typeof value === "number" && !money.has(key))
+        .map(([key]) => key)
+        .sort();
+    assert.deepEqual(numberFields(DEFAULT_BASIC_PARAMS), Object.keys(BASIC_FIELD_RANGES).sort());
+    assert.deepEqual(numberFields(DEFAULT_HOUSING_PARAMS), Object.keys(HOUSING_FIELD_RANGES).sort());
+    assert.deepEqual(numberFields(DEFAULT_MC), Object.keys(MC_FIELD_RANGES).sort());
   });
 
   test("null (a saved NaN), strings and other wrong types fall back to the default", () => {
@@ -425,6 +525,21 @@ describe("loading a saved scenario (toLoaded*)", () => {
     assert.equal(toLoadedLifeStages(undefined), null);
   });
 });
+
+/** app/simulator/page.tsx 的 mcParams 初始值（1,000 種未來試算）；頁面的初始值改了要跟著改 */
+const DEFAULT_MC: MCParams = {
+  phase: "accumulation",
+  volatility: 15,
+  isScenarioEnabled: false,
+  scenarioId: "custom",
+  blackSwanYear: 5,
+  blackSwanDrop: 30,
+  isJumpEnabled: false,
+  jumpProbability: 5,
+  jumpImpact: 20,
+  isDynamic: false,
+  dynamicRatio: 20,
+};
 
 function deepFrozen<T>(value: T): T {
   if (value && typeof value === "object") {

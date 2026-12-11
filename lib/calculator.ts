@@ -111,16 +111,49 @@ export function annualToMonthlyRate(annualPct: number): number {
   return Math.pow(1 + annualPct / 100, 1 / 12) - 1;
 }
 
-// 格式化金額為台幣格式
+/** 一串數字（整數部分）每三位加一個逗號 */
+function groupDigits(digits: string): string {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/**
+ * 千分位（不依賴瀏覽器語系設定，Node 測試與瀏覽器輸出一致）。
+ * 整數部分用 BigInt 轉成字串：String(1e21) 是 "1e+21"，以前插完逗號會變成「1e+21 兆元」「9.999,999…e+24 億」。
+ * BigInt(NaN／Infinity) 會丟錯，所以不是有限數時照舊用 String（NaN、Infinity 原樣顯示）。
+ * 放在這裡（最底層的模組）而不是 mcSummary.ts：formatTWD 也要用，mcSummary.ts 又匯入這個檔，放那邊會互相匯入。
+ */
+export function groupThousands(n: number): string {
+  const sign = n < 0 ? "-" : "";
+  const abs = Math.abs(n);
+  const digits = Number.isFinite(abs) ? BigInt(Math.trunc(abs)).toString() : String(abs);
+  return sign + groupDigits(digits);
+}
+
+/**
+ * value（≥ 0）四捨五入到 decimals 位小數，整數部分加千分位。
+ * toFixed 在 10^21 以上會回傳科學記號（"3.884527967770364e+22"）；這麼大的 double 本來就是整數，改用 BigInt 寫出整數。
+ */
+function fixedWithGrouping(value: number, decimals: number): string {
+  const text = value.toFixed(decimals);
+  if (/e/i.test(text)) return `${groupThousands(value)}${decimals > 0 ? `.${"0".repeat(decimals)}` : ""}`;
+  const [whole, fraction] = text.split(".");
+  return fraction === undefined ? groupDigits(whole) : `${groupDigits(whole)}.${fraction}`;
+}
+
+/**
+ * 格式化金額為台幣格式（統計卡、圖表摘要、1,000 種未來試算的結果）：
+ * 1 億以上「2.13 億」，1 萬以上「2,134.8 萬」，其他「5,000」。整數部分加千分位，不是有限數時是「—」。
+ * 曾經的問題：用 toFixed 與 toLocaleString。數字框沒有分欄位的上限時，投資報酬率打 200% 會讓淨資產到 3.9e30 元，
+ * 統計卡與圖表摘要寫「3.884527967770364e+22 億」；1 兆以上也沒有千分位（「63744667458733.54 億」）。
+ */
 export function formatTWD(amount: number): string {
-  if (Math.abs(amount) < 0.5) return "0"; // 避免 Math.round(-0.4) 顯示成 "-0"
-  if (Math.abs(amount) >= 1e8) {
-    return `${(amount / 1e8).toFixed(2)} 億`;
-  }
-  if (Math.abs(amount) >= 1e4) {
-    return `${(amount / 1e4).toFixed(1)} 萬`;
-  }
-  return Math.round(amount).toLocaleString('zh-TW');
+  if (!Number.isFinite(amount)) return "—";
+  const abs = Math.abs(amount);
+  if (abs < 0.5) return "0"; // 避免 Math.round(-0.4) 顯示成 "-0"
+  const sign = amount < 0 ? "-" : "";
+  if (abs >= 1e8) return `${sign}${fixedWithGrouping(abs / 1e8, 2)} 億`;
+  if (abs >= 1e4) return `${sign}${fixedWithGrouping(abs / 1e4, 1)} 萬`;
+  return `${sign}${groupThousands(Math.round(abs))}`;
 }
 
 // 格式化完整數字（帶千分位）

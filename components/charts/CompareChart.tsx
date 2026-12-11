@@ -2,18 +2,12 @@
 
 import { useMemo } from "react";
 import type { HousingCompareData } from "@/lib/calculator";
-import { buildCompareModel, type CompareModel } from "@/lib/chartData";
-import type { ChartColors } from "@/lib/chartTheme";
-import ChartCanvas, { lineDataset, type LegendItem, type LineDataset } from "./ChartCanvas";
+import { buildCompareModel } from "@/lib/chartData";
+import { compareDatasets } from "@/lib/chartDatasets";
+import ChartCanvas, { type LegendItem } from "./ChartCanvas";
 import ChartOrTable from "./ChartOrTable";
 
-/** 陣列前面的線畫在上面：租屋（青綠）在買房（藍）上面，和 Recharts 版相同 */
-function compareDatasets(model: CompareModel, colors: ChartColors): LineDataset[] {
-  return [
-    lineDataset("租屋的淨資產", model.rent, colors.primary, colors, { width: 3 }),
-    lineDataset("買房的淨資產", model.buy, colors.secondary, colors, { width: 3 }),
-  ];
-}
+// 線的畫法在 lib/chartDatasets.ts 的 compareDatasets。
 
 const COMPARE_LEGEND: LegendItem[] = [
   { label: "買房的淨資產", line: "secondary", style: "solid" },

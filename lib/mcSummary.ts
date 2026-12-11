@@ -3,7 +3,7 @@
 // 純函式、不碰 DOM：tests/mcSummary.test.ts 直接用 `node --test` 驗證。
 // 只用可抹除的 TypeScript 語法，匯入路徑帶 .ts（與 lib/montecarlo.ts 相同的理由）。
 
-import { formatTWD } from "./calculator.ts";
+import { formatTWD, groupThousands } from "./calculator.ts";
 
 /**
  * 介面文字承諾的情況數（「1,000 種未來試算」）。必須等於 lib/montecarlo.ts 的 DEFAULT_NUM_SIMULATIONS，
@@ -35,17 +35,8 @@ export interface MCSummary {
   detail: string;
 }
 
-/**
- * 千分位（不依賴瀏覽器語系設定，Node 測試與瀏覽器輸出一致）。
- * 整數部分用 BigInt 轉成字串：String(1e21) 是 "1e+21"，以前插完逗號會變成「1e+21 兆元」「9.999,999…e+24 億」。
- * BigInt(NaN／Infinity) 會丟錯，所以不是有限數時照舊用 String（NaN、Infinity 原樣顯示）。
- */
-export function groupThousands(n: number): string {
-  const sign = n < 0 ? "-" : "";
-  const abs = Math.abs(n);
-  const digits = Number.isFinite(abs) ? BigInt(Math.trunc(abs)).toString() : String(abs);
-  return sign + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
+// 千分位 groupThousands 搬到 calculator.ts（formatTWD 也要用）；其他檔案照舊從這裡匯入。
+export { groupThousands };
 
 /**
  * 句子裡的「約 X」金額：已經寫了「約」，就不必給到小數點。

@@ -1,10 +1,21 @@
-// 圖表元件（Chart.js）的結構檢查：直接讀原始碼與相依清單，鎖住換掉 Recharts 時定下的規則。執行：npm test
-// .tsx 載入不了（node 的 type stripping 不處理 JSX），所以用讀文字的方式檢查；資料的行為在 tests/chartData.test.ts。
+// 圖表元件（Chart.js）的檢查。執行：npm test
+// - lib/chartLifecycle.ts（建立、換資料、主題重畫、銷毀、設定）與 lib/chartDatasets.ts（每張圖的線）：用真的 Chart.js 加假的 canvas 跑。
+// - components/charts/*.tsx 載入不了（node 的 type stripping 不處理 JSX），React 的部分（useEffect 的相依、JSX）用讀文字的方式檢查。
+// 資料（model）的行為在 tests/chartData.test.ts。
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Chart } from "chart.js";
+
+import { calculateProjection, type BasicParams } from "../lib/calculator.ts";
+import { buildCompareModel, buildFanModel, buildProjectionModel, type ChartModelBase } from "../lib/chartData.ts";
+import { compareDatasets, fanDatasets, projectionDatasets, type LineDataset } from "../lib/chartDatasets.ts";
+import { applyChart, buildOptions, mountChart, type ChartContent, type ChartHooks, type LineChart, type MarkerLayout } from "../lib/chartLifecycle.ts";
+import { resolveChartColors } from "../lib/chartTheme.ts";
+import { DEFAULT_BASIC_PARAMS } from "../lib/defaults.ts";
+import { fakeCanvas } from "./fakeCanvas.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
@@ -53,11 +64,15 @@ describe("chart components", () => {
     }
   });
 
-  test("Chart.js is only touched in ChartCanvas, with only the parts it uses registered", () => {
-    for (const name of chartFiles.filter((n) => n !== "ChartCanvas.tsx")) {
-      assert.doesNotMatch(read(`${CHART_DIR}/${name}`), /from "chart\.js/, `${name} 要透過 ChartCanvas`);
+  test("Chart.js is only touched in lib/chartLifecycle.ts, with only the parts it uses registered", () => {
+    for (const name of chartFiles) {
+      assert.doesNotMatch(read(`${CHART_DIR}/${name}`), /from "chart\.js/, `${name} 要透過 lib/chartLifecycle.ts`);
     }
-    const source = read(`${CHART_DIR}/ChartCanvas.tsx`).replace(/\/\/.*$/gm, "");
+    // lib/chartDatasets.ts 只拿型別（import type 打包時會被拿掉）
+    for (const line of read("lib/chartDatasets.ts").split("\n").filter((l) => /from "chart\.js/.test(l))) {
+      assert.match(line, /^import type /, line);
+    }
+    const source = read("lib/chartLifecycle.ts").replace(/\/\/.*$/gm, "");
     assert.doesNotMatch(source, /chart\.js\/auto|registerables/, "不要把所有圖表類型都打包進來");
     const register = source.match(/Chart\.register\(([^)]*)\)/);
     assert.ok(register, "要明確註冊用到的元件");
@@ -72,9 +87,10 @@ describe("chart components", () => {
     const effect = source.indexOf("useEffect(() => {\n    const canvas = canvasRef.current;");
     assert.ok(effect >= 0, "建立圖表的 useEffect");
     const body = source.slice(effect, source.indexOf("}, [hooks]);", effect));
-    assert.match(body, /new Chart(?:<[^>]+>)?\(canvas,/);
-    assert.match(body, /return \(\) => \{[\s\S]*unsubscribe\(\);[\s\S]*chart\.destroy\(\);/);
-    assert.match(body, /subscribeChartTheme\(/, "主題一換就重畫");
+    // 建立、主題重畫、銷毀都在 lib/chartLifecycle.ts 的 mountChart（下面的「chart lifecycle」用真的 Chart.js 驗證）
+    assert.match(body, /mountChart\(canvas, hooks, \(\) => latestRef\.current\)/);
+    assert.match(body, /return \(\) => \{[\s\S]*dispose\(\);/);
+    assert.match(read("lib/chartLifecycle.ts"), /subscribe: \(onChange: \(\) => void\) => \(\) => void = subscribeChartTheme/, "主題一換就重畫");
     // render 階段（元件函式本體、effect 以外）不能碰 window／document：伺服器端也會執行
     assert.doesNotMatch(source.replace(/useEffect\(\(\) => \{[\s\S]*?\n {2}\}, \[[^\]]*\]\);/g, ""), /\bwindow\.|\bdocument\./);
   });
@@ -137,22 +153,55 @@ describe("chart components", () => {
 
   // 曾經的問題：資料全是 0 時，Y 軸刻度變成「0、0、0、1 元、1 元、1 元」
   test("the Y axis uses yAxisSuggestedRange and whole-元 ticks", () => {
-    const source = read(`${CHART_DIR}/ChartCanvas.tsx`);
-    assert.match(source, /yAxisSuggestedRange\(datasets\.flatMap\(\(dataset\) => dataset\.data\), yRefs\)/);
-    const y = source.slice(source.indexOf("      y: {"), source.indexOf("callback: (value) => formatAxisMoney", source.indexOf("      y: {")));
-    assert.match(y, /beginAtZero: true/);
-    assert.match(y, /suggestedMin: yRange\.suggestedMin/);
-    assert.match(y, /suggestedMax: yRange\.suggestedMax/);
-    assert.match(y, /maxTicksLimit: Y_TICK_LIMIT/);
-    assert.match(y, /precision: 0/);
+    const model = buildCompareModel([{ year: 0, rentNetWorth: 0, buyNetWorth: 0, rentCumCost: 0, buyCumCost: 0 }])!;
+    const colors = resolveChartColors(null);
+    const options = buildOptions(model, compareDatasets(model, colors), colors, "sans-serif", () => {});
+    const y = options.scales?.y as Record<string, unknown> & { ticks: Record<string, unknown> };
+    assert.equal(y.beginAtZero, true);
+    assert.equal(y.suggestedMax, 10_000, "資料全是 0 時至少畫到 1 萬（yAxisSuggestedRange）");
+    assert.equal(y.ticks.maxTicksLimit, 7);
+    assert.equal(y.ticks.precision, 0);
+    assert.equal((y.ticks.callback as (v: number) => string)(-2_000_000), "負 200 萬", "刻度用 formatAxisMoney");
   });
 
   // 易讀標準：說明要「點一下打開」，不靠滑鼠移上去。Chart.js 的預設事件包含 click 與 touchstart；不可以把 events 改掉。
   test("the tooltip is the HTML one, fed by the table row, and is not limited to hover", () => {
+    const onTooltip = () => {};
+    const model = buildCompareModel([{ year: 0, rentNetWorth: 1, buyNetWorth: 2, rentCumCost: 0, buyCumCost: 0 }])!;
+    const colors = resolveChartColors(null);
+    const options = buildOptions(model, compareDatasets(model, colors), colors, "sans-serif", onTooltip);
+    assert.equal(options.plugins?.tooltip?.enabled, false);
+    assert.equal(options.plugins?.tooltip?.external, onTooltip);
+    assert.equal(options.events, undefined, "不要改 Chart.js 的事件清單（預設包含點一下與觸控）");
     const source = read(`${CHART_DIR}/ChartCanvas.tsx`);
-    assert.match(source, /tooltip: \{ enabled: false, external: onTooltip \}/);
     assert.match(source, /tooltipFromTable\(model\.table, tip\.index\)/);
-    assert.doesNotMatch(source, /\bevents:\s*\[/, "不要改 Chart.js 的事件清單（預設包含點一下與觸控）");
+    for (const file of [`${CHART_DIR}/ChartCanvas.tsx`, "lib/chartLifecycle.ts"]) {
+      assert.doesNotMatch(read(file), /\bevents:\s*\[/, `${file}：不要改 Chart.js 的事件清單`);
+    }
+  });
+
+  // 曾經的問題：資料 effect 的相依只要少列一個（例如寫成 [hooks]），那個值改變時圖就不會重畫——換了數字、圖還是舊的。
+  // React 的 effect 在 node 裡跑不起來，所以讀原始碼：effect 裡讀到的每一個元件裡的值，都要列在相依裡（和 react-hooks/exhaustive-deps 同一條規則）。
+  // effect 做的事（換 chart.data、呼叫 update）由下面的「chart lifecycle」用真的 Chart.js 驗證。
+  test("the data effect re-runs whenever anything it draws changes", () => {
+    const source = read(`${CHART_DIR}/ChartCanvas.tsx`);
+    const marker = source.indexOf("latestRef.current = { model, datasets, markers: markerList };");
+    assert.ok(marker >= 0, "資料 effect");
+    const start = source.lastIndexOf("useEffect(() => {", marker);
+    const close = source.indexOf("}, [", marker);
+    const body = source.slice(start, close);
+    assert.match(body, /applyChart\(chartRef\.current, latestRef\.current, hooks\)/);
+    const deps = source
+      .slice(close + "}, [".length, source.indexOf("]);", close))
+      .split(",")
+      .map((d) => d.trim())
+      .filter(Boolean)
+      .sort();
+    // 元件裡會變的值：props、useMemo、state（ref 的 .current 不算）
+    const candidates = ["model", "datasets", "legend", "heightClass", "markers", "onMarkerClick", "extraHint", "markerList", "hooks", "tip", "layout"];
+    const used = candidates.filter((name) => new RegExp(`(?<![.\\w])${name}\\b(?!\\s*:)`).test(body)).sort();
+    assert.deepEqual(deps, used, "相依要剛好是 effect 讀到的值");
+    assert.deepEqual(used, ["datasets", "hooks", "markerList", "model"]);
   });
 
   test("each chart builds one model and hands the same model's table to ChartOrTable", () => {
@@ -209,5 +258,209 @@ describe("chart text sizes in globals.css", () => {
 
   test("the old Recharts rules are gone", () => {
     assert.doesNotMatch(css, /recharts/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 生命週期（lib/chartLifecycle.ts）：用真的 Chart.js、假的 canvas 跑
+
+function basicProjection(overrides: Partial<BasicParams> = {}) {
+  return calculateProjection({ ...DEFAULT_BASIC_PARAMS, customEvents: [], ...overrides } as BasicParams);
+}
+
+function countUpdates(chart: LineChart): () => number {
+  let calls = 0;
+  const original = chart.update.bind(chart);
+  chart.update = ((mode?: Parameters<LineChart["update"]>[0]) => {
+    calls += 1;
+    return original(mode);
+  }) as LineChart["update"];
+  return () => calls;
+}
+
+function compareModel(years: number) {
+  return buildCompareModel(
+    Array.from({ length: years + 1 }, (_, year) => ({ year, rentNetWorth: 1_000_000 * (year + 1), buyNetWorth: 2_000_000 + 500_000 * year, rentCumCost: 0, buyCumCost: 0 })),
+  )!;
+}
+
+describe("chart lifecycle (lib/chartLifecycle.ts, real Chart.js on a fake canvas)", () => {
+  const noTheme = () => () => {};
+
+  // 曾經的問題：這段寫在 ChartCanvas.tsx 裡測不到；資料 effect 的相依少了 model，換了數字圖也不會重畫，測試照樣全過。
+  test("a new model replaces chart.data and calls update on the same Chart object", () => {
+    const layouts: MarkerLayout[] = [];
+    const hooks: ChartHooks = { onTooltip: () => {}, onMarkers: (layout) => layouts.push(layout) };
+    let latest: ChartContent<ChartModelBase> | null = null;
+    const { chart, dispose } = mountChart(fakeCanvas(600, 340), hooks, () => latest, noTheme);
+    try {
+      assert.deepEqual(chart.data.labels, [], "還沒有資料時什麼都不畫");
+      const updates = countUpdates(chart);
+
+      const first = compareModel(10);
+      latest = { model: first, datasets: compareDatasets as ChartContent<ChartModelBase>["datasets"], markers: [] };
+      applyChart(chart, latest, hooks);
+      assert.equal(chart.data.labels, first.years);
+      assert.deepEqual(chart.data.datasets.map((d) => d.data), [first.rent, first.buy]);
+      assert.equal(updates(), 1);
+      assert.equal(chart.scales.x.max, 10, "X 軸到第 10 年");
+
+      const second = compareModel(30);
+      latest = { ...latest, model: second };
+      applyChart(chart, latest, hooks);
+      assert.equal(chart.data.labels, second.years, "換成新的 model");
+      assert.equal(chart.data.datasets[0].data, second.rent);
+      assert.equal(updates(), 2, "換資料後有重畫");
+      assert.equal(chart.scales.x.max, 30, "版面也跟著新的資料");
+      assert.equal(chart.scales.y.max >= 31_000_000, true, "Y 軸涵蓋新的最大值");
+
+      // 事件標記：版面算好以後（afterUpdate）把位置交給 React
+      const events = [{ year: 5, name: "買車", amount: -800_000 }];
+      const projection = buildProjectionModel(basicProjection({ isEventsEnabled: true, customEvents: events }), events)!;
+      latest = { model: projection, datasets: projectionDatasets as ChartContent<ChartModelBase>["datasets"], markers: projection.markers };
+      applyChart(chart, latest, hooks);
+      const last = layouts[layouts.length - 1];
+      assert.deepEqual(last.positions.map((p) => p.year), [5]);
+      assert.equal(last.width, 600);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("mountChart draws what is already there, redraws on a theme change, and cleans up", () => {
+    let onThemeChange: (() => void) | null = null;
+    let unsubscribed = 0;
+    const subscribe = (listener: () => void) => {
+      onThemeChange = listener;
+      return () => {
+        unsubscribed += 1;
+      };
+    };
+    const model = compareModel(5);
+    const content: ChartContent<ChartModelBase> = { model, datasets: compareDatasets as ChartContent<ChartModelBase>["datasets"], markers: [] };
+    const canvas = fakeCanvas(600, 340);
+    const { chart, dispose } = mountChart(canvas, { onTooltip: () => {}, onMarkers: () => {} }, () => content, subscribe);
+    assert.equal(chart.data.labels, model.years, "建立時已經有資料就先畫");
+    // 用 assert.ok 比對同一個物件：失敗時 assert.equal 會想把整個 Chart 物件印出來比較，跑很久還會用光記憶體
+    assert.ok(Chart.getChart(canvas) === chart, "建立的就是這張圖");
+    const updates = countUpdates(chart);
+    assert.ok(onThemeChange, "有訂閱主題改變");
+    (onThemeChange as () => void)();
+    assert.equal(updates(), 1, "主題一換就重畫");
+    dispose();
+    assert.equal(unsubscribed, 1, "銷毀時取消訂閱");
+    assert.ok(Chart.getChart(canvas) === undefined, "圖表已經銷毀");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 每張圖的線（lib/chartDatasets.ts）
+
+describe("chart datasets (lib/chartDatasets.ts)", () => {
+  const colors = resolveChartColors(null);
+
+  // 曾經的問題：fill: { target: 2 } 只寫在 FanChart.tsx，沒有測試；改成 3 時內圈色帶填到「運氣好」那條線，範圍就錯了。
+  test("the fan chart bands fill between the right lines", () => {
+    const model = buildFanModel([
+      { year: 0, p10: 1, p25: 2, p50: 3, p75: 4, p90: 5 },
+      { year: 1, p10: 1, p25: 3, p50: 5, p75: 7, p90: 9 },
+    ])!;
+    const sets = fanDatasets(model, colors);
+    const at = (data: LineDataset["data"]) => {
+      const index = sets.findIndex((set) => set.data === data);
+      assert.ok(index >= 0);
+      return index;
+    };
+    const target = (data: LineDataset["data"]) => (sets[at(data)].fill as { target: number }).target;
+    assert.equal(target(model.p75), at(model.p25), "內圈（比較常見的範圍）：比一般好一些 → 比一般差一些");
+    assert.equal(target(model.p90), at(model.p10), "外圈（中間八成）：運氣好 → 運氣差");
+    assert.equal(sets[at(model.p75)].backgroundColor, colors.bandInner);
+    assert.equal(sets[at(model.p90)].backgroundColor, colors.bandOuter);
+    for (const data of [model.p50, model.p25, model.p10]) assert.equal(sets[at(data)].fill, false, "只有色帶的上緣填色");
+    // 線畫在色帶上面：陣列前面的畫在上面，中位線在最前面
+    assert.equal(at(model.p50), 0);
+  });
+
+  test("the projection chart draws the purchasing-power line dashed only when there is a loan", () => {
+    const plain = buildProjectionModel(basicProjection())!;
+    const loan = buildProjectionModel(basicProjection({ leverageAmount: 1_000_000, leverageRate: 3, leverageYears: 7 }))!;
+    const dash = (model: typeof plain) => projectionDatasets(model, colors).find((set) => set.data === model.realAssets)?.borderDash;
+    assert.equal(plain.hasLoan, false);
+    assert.deepEqual(dash(plain), []);
+    assert.equal(loan.hasLoan, true);
+    assert.deepEqual(dash(loan), [5, 5]);
+    assert.equal(projectionDatasets(loan, colors).length, 4, "有貸款時多一條「投資帳戶總市值」");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 手機上的提示框（app/globals.css 的 .chart-tooltip、ChartCanvas.tsx）
+
+describe("the tooltip on phones", () => {
+  const css = read("app/globals.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  const escape = (selector: string) => selector.replace(/[.[\]"=()]/g, "\\$&");
+  /** 某個選擇器的第一條規則內容；scope 是一段 @media 的內容時，規則前面可能是 { */
+  const rule = (selector: string, scope = css) => scope.match(new RegExp(`(?:^|[{}])\\s*${escape(selector)}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+  /** @media 那一段（含大括號裡的所有規則） */
+  const mediaBlock = (query: RegExp) => {
+    const start = css.search(query);
+    assert.ok(start >= 0, `globals.css 找不到 ${query}`);
+    const open = css.indexOf("{", start);
+    let depth = 0;
+    for (let i = open; i < css.length; i++) {
+      if (css[i] === "{") depth += 1;
+      else if (css[i] === "}" && --depth === 0) return css.slice(open + 1, i);
+    }
+    return "";
+  };
+
+  // 曾經的問題：dd 設了 overflow-wrap: anywhere，手機上「1 億 2,346 萬」被拆成「1 億 2,346」和「萬」兩行
+  test("amounts stay on one line; only column names and event names wrap", () => {
+    const dd = rule(".chart-tooltip dd");
+    assert.match(dd, /white-space:\s*nowrap/);
+    assert.doesNotMatch(dd, /overflow-wrap:\s*anywhere/);
+    assert.match(rule(".chart-tooltip dt"), /overflow-wrap:\s*anywhere/, "欄名可以換行");
+    assert.match(rule(".chart-tooltip dl > div"), /flex-wrap:\s*wrap/, "放不下時金額整個換到下一行");
+    assert.match(rule(".chart-tooltip dd[data-wrap]"), /white-space:\s*normal/, "事件名稱可以換行");
+    // 哪一欄是文字由 model 決定：只有「這一年的事件」
+    const events = [{ year: 3, name: "結婚、買房、生小孩", amount: -12_345_678 }];
+    const withEvents = buildProjectionModel(basicProjection({ isEventsEnabled: true, customEvents: events }), events)!;
+    assert.deepEqual(withEvents.table.wrapColumns, [withEvents.table.columns.length - 1]);
+    assert.match(withEvents.table.columns[withEvents.table.wrapColumns![0]], /事件/);
+    assert.equal(buildProjectionModel(basicProjection())!.table.wrapColumns, undefined);
+    assert.match(read(`${CHART_DIR}/ChartCanvas.tsx`), /<dd data-wrap=\{wrapColumns\.has\(i\) \? "true" : undefined\}>/);
+  });
+
+  // 曾經的問題：手機上提示框疊在圖上，圖框約 300px 寬，提示框幾乎蓋住整張圖
+  test("on narrow screens the tooltip sits below the chart, in the page flow, at the same text size", () => {
+    const block = mediaBlock(/@media \(width < 40rem\)\s*\{[^}]*\.chart-tooltip\s*\{/);
+    const tip = rule(".chart-tooltip", block);
+    assert.match(tip, /position:\s*static/);
+    assert.match(tip, /transform:\s*none/);
+    assert.match(tip, /max-width:\s*none/);
+    assert.doesNotMatch(block, /font-size/, "字級不縮小");
+    // 大螢幕照舊疊在圖上，位置來自 ChartCanvas 給的 CSS 變數
+    const wide = rule(".chart-tooltip");
+    assert.match(wide, /position:\s*absolute/);
+    assert.match(wide, /left:\s*var\(--tip-left/);
+    assert.match(wide, /transform:\s*translateX\(var\(--tip-shift/);
+    assert.match(rule(".chart-figure"), /position:\s*relative/);
+  });
+
+  test("the tooltip is rendered after the chart frame, not inside it", () => {
+    const source = read(`${CHART_DIR}/ChartCanvas.tsx`);
+    const frame = source.indexOf("<div className={`chart-frame ${heightClass}`}>");
+    const tooltip = source.indexOf('className="chart-tooltip no-print"');
+    assert.ok(frame >= 0 && tooltip > frame);
+    const between = source.slice(frame, tooltip);
+    const opened = between.match(/<div\b/g)?.length ?? 0;
+    const closed = between.match(/<\/div>/g)?.length ?? 0;
+    assert.equal(opened - closed, 1, "提示框前面圖框已經結束（只剩提示框自己的 <div 還沒關）");
+    assert.match(source, /<div className="chart-figure">/);
+  });
+
+  test("tooltip text is body text: line height at least 1.6", () => {
+    const lineHeight = rule(".chart-tooltip").match(/line-height:\s*([\d.]+)/);
+    assert.ok(lineHeight && Number(lineHeight[1]) >= 1.6, "易讀標準：內文行高 ≥ 1.6");
   });
 });

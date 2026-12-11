@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   IMAGE_IMPORT,
+  SHIPPED_DEV_PACKAGES,
   excludedReason,
   findImageImports,
   isAllowed,
@@ -215,6 +216,23 @@ describe("third-party notices", () => {
     assert.deepEqual(noticePackages(null), []);
   });
 
+  // 曾經的問題：只列正式相依，漏了 tailwindcss。它只在建置時安裝（lockfile 標 dev），但 preflight.css、theme.css 原樣併進網站的 CSS，
+  // 檔頭的 MIT 聲明在正式建置時被拿掉，網站上也沒有它的授權聲明。
+  test("dev packages whose build output reaches the browser are listed too; other dev packages are not", () => {
+    const withTailwind = {
+      ...lockPackages,
+      "node_modules/tailwindcss": { version: "4.3.3", license: "MIT", dev: true },
+      "node_modules/@tailwindcss/postcss": { version: "4.3.3", license: "MIT", dev: true },
+    };
+    assert.deepEqual(
+      noticePackages(withTailwind).map((pkg) => `${pkg.name}@${pkg.version}`),
+      ["@kurkle/color@0.6.6", "chart.js@4.6.2", "postcss@8.5.23", "tailwindcss@4.3.3"],
+      "tailwindcss 要列；@tailwindcss/postcss（只在建置時跑的外掛）和 eslint 不列",
+    );
+    assert.deepEqual(SHIPPED_DEV_PACKAGES.map((item) => item.name), ["tailwindcss"]);
+    for (const item of SHIPPED_DEV_PACKAGES) assert.ok(item.reason.length > 0, `${item.name} 要寫明理由`);
+  });
+
   test("noticesProblems reports missing packages and stale versions", () => {
     const packages = noticePackages(lockPackages);
     const complete = renderNotices(packages, () => ({ license: ["MIT License text"], notice: [], manifest: {} }));
@@ -245,13 +263,14 @@ describe("third-party notices", () => {
   test("the committed public/third-party-notices.txt lists every production package in package-lock.json", () => {
     const lock = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8"));
     const packages = noticePackages(lock.packages);
-    for (const name of ["chart.js", "@kurkle/color", "react", "react-dom", "next"]) {
+    for (const name of ["chart.js", "@kurkle/color", "react", "react-dom", "next", "tailwindcss"]) {
       assert.ok(packages.some((pkg) => pkg.name === name), `${name} 要列在授權聲明裡`);
     }
     const text = readFileSync(join(ROOT, "public", "third-party-notices.txt"), "utf8");
     assert.deepEqual(noticesProblems(text, packages), { missing: [], extra: [] }, "執行 npm run notices 重新產生");
     assert.match(text, /Copyright \(c\) 2018-2024 Jukka Kurkela/, "@kurkle/color 的著作權聲明");
     assert.match(text, /Chart\.js Contributors/, "Chart.js 的著作權聲明");
+    assert.match(text, /套件：tailwindcss@[\d.]+\r?\n授權：MIT\r?\n[\s\S]*?Copyright \(c\) Tailwind Labs, Inc\./, "tailwindcss 的著作權聲明");
   });
 
   test("the check fails when the notices file is missing or out of date", () => {

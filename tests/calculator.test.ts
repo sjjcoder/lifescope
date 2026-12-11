@@ -19,6 +19,7 @@ import {
   calculateRequiredReturn,
   calculateRequiredYears,
   effectiveGraceYears,
+  formatTWD,
   projectGoalFutureValue,
   type BasicParams,
   type HousingParams,
@@ -319,5 +320,38 @@ describe("目標回推（projectGoalFutureValue 與三個反推函式）", () =>
     // 月投入四捨五入到整數元，可能差一個月（0.1 年）；報酬率回傳到 0.01%
     assertClose(calculateRequiredYears(12_000_000, monthly, 5, 500_000) ?? Number.NaN, 20, 0.1 + 1e-9);
     assertClose(calculateRequiredReturn(12_000_000, 20, monthly, 500_000) ?? Number.NaN, 5, 0.01 + 1e-9);
+  });
+});
+
+// 統計卡、圖表摘要、1,000 種未來試算的結果都用 formatTWD。
+// 曾經的問題：用 toFixed 與 toLocaleString。投資報酬率打 200% 時淨資產到 3.9e30 元，統計卡寫「3.884527967770364e+22 億」；
+// 1 兆以上也沒有千分位（「63744667458733.54 億」）。
+describe("formatTWD (stat cards and chart summaries)", () => {
+  test("ordinary amounts keep their format, now with thousands separators", () => {
+    assert.equal(formatTWD(0), "0");
+    assert.equal(formatTWD(-0.4), "0", "不會變成 -0");
+    assert.equal(formatTWD(5000), "5,000");
+    assert.equal(formatTWD(-1234), "-1,234");
+    assert.equal(formatTWD(15_000), "1.5 萬");
+    assert.equal(formatTWD(21_347_917), "2,134.8 萬");
+    assert.equal(formatTWD(-21_347_917), "-2,134.8 萬");
+    assert.equal(formatTWD(250_000_000), "2.50 億");
+    assert.equal(formatTWD(6_374_466_745_873), "63,744.67 億");
+  });
+
+  test("huge amounts never show scientific notation", () => {
+    for (const huge of [1e20, 1e21, 3.884527967770364e30, 6.078892363352118e58, -1e29, Number.MAX_VALUE]) {
+      const text = formatTWD(huge);
+      assert.doesNotMatch(text, /e[+-]?\d/i, text);
+      assert.match(text, /^-?\d{1,3}(,\d{3})*\.\d{2} 億$/, text);
+    }
+    assert.equal(formatTWD(1e21), "10,000,000,000,000.00 億");
+    assert.equal(formatTWD(3.6e30), "36,000,000,000,000,000,000,000.00 億");
+  });
+
+  test("not a number shows a dash, not 非數值 or Infinity", () => {
+    assert.equal(formatTWD(Number.NaN), "—");
+    assert.equal(formatTWD(Number.POSITIVE_INFINITY), "—");
+    assert.equal(formatTWD(Number.NEGATIVE_INFINITY), "—");
   });
 });

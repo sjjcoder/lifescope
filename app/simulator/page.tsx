@@ -39,7 +39,7 @@ import {
   toLoadedMcParams,
   Scenario,
 } from "@/lib/scenarios";
-import { newDefaultBasicParams, newDefaultHousingParams } from "@/lib/defaults";
+import { BASIC_FIELD_RANGES, newDefaultBasicParams, newDefaultHousingParams } from "@/lib/defaults";
 import {
   TAB_ORDER,
   type TabId,
@@ -582,13 +582,17 @@ function SimulatorContent() {
               <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-4">
                 <CompactInput label="現有資產" value={basicParams.currentAssets} onChange={(v) => updateBasic("currentAssets", v)} unit="元" step={100000} min={0} max={150000000}
                   explain="現在已經有的存款和投資，加起來的總額。" />
-                <CompactInput label="計畫年數" value={basicParams.investmentYears} onChange={(v) => updateBasic("investmentYears", v)} unit="年" step={1} min={1} max={50}
+                <CompactInput label="計畫年數" value={basicParams.investmentYears} onChange={(v) => updateBasic("investmentYears", v)} unit="年" step={1}
+                  min={BASIC_FIELD_RANGES.investmentYears.min} max={BASIC_FIELD_RANGES.investmentYears.max}
                   explain="要往後算幾年。例如 30，就是看 30 年後的情況。" />
-                <CompactInput label="年化報酬率" value={basicParams.annualReturn} onChange={(v) => updateBasic("annualReturn", v)} unit="%" step={0.5} min={0} max={20}
+                <CompactInput label="年化報酬率" value={basicParams.annualReturn} onChange={(v) => updateBasic("annualReturn", v)} unit="%" step={0.5}
+                  min={BASIC_FIELD_RANGES.annualReturn.min} max={BASIC_FIELD_RANGES.annualReturn.max}
                   explain="投資平均每年賺幾 %。例如 7%：100 萬放一年，平均變成 107 萬。這是假設，不是保證。" />
-                <CompactInput label="通膨率" value={basicParams.inflationRate} onChange={(v) => updateBasic("inflationRate", v)} unit="%" step={0.5} min={0} max={10}
+                <CompactInput label="通膨率" value={basicParams.inflationRate} onChange={(v) => updateBasic("inflationRate", v)} unit="%" step={0.5}
+                  min={BASIC_FIELD_RANGES.inflationRate.min} max={BASIC_FIELD_RANGES.inflationRate.max}
                   explain="物價每年漲幾 %。物價漲了，同樣的錢能買的東西就變少。" />
-                <CompactInput label="年調薪幅度" value={basicParams.salaryGrowthRate} onChange={(v) => updateBasic("salaryGrowthRate", v)} unit="%" step={0.5} min={0} max={10}
+                <CompactInput label="年調薪幅度" value={basicParams.salaryGrowthRate} onChange={(v) => updateBasic("salaryGrowthRate", v)} unit="%" step={0.5}
+                  min={BASIC_FIELD_RANGES.salaryGrowthRate.min} max={BASIC_FIELD_RANGES.salaryGrowthRate.max}
                   explain="薪水每年調高幾 %。每月投資的金額也會跟著一起增加。" />
               </div>
             </div>

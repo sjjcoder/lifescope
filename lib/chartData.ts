@@ -27,6 +27,11 @@ export interface ChartTableData {
   /** 其他欄的欄名 */
   columns: string[];
   rows: { label: string; cells: string[] }[];
+  /**
+   * 值是文字、可以換行的欄（columns 的位置，例如「這一年的事件」裡的事件名稱）。
+   * 其他欄都是金額：提示框裡整個金額放在同一行（「1 億 2,346 萬」不會拆成兩行）。
+   */
+  wrapColumns?: number[];
 }
 
 /** 圖上的參考線：x 軸是「第幾年」，y 軸是金額（元）。tone 決定線和字的顏色（components/charts/ChartCanvas.tsx） */
@@ -144,8 +149,13 @@ export function yAxisSuggestedRange(
   return { suggestedMin: min, suggestedMax: max };
 }
 
-/** yuan ÷ unit，整數部分加千分位，小數最多 digits 位（去掉結尾的 0）。yuan 已經是整數，不會有浮點誤差的長尾巴。 */
+/**
+ * yuan ÷ unit，整數部分加千分位，小數最多 digits 位（去掉結尾的 0）。yuan 已經是整數，不會有浮點誤差的長尾巴。
+ * 曾經的問題：超過 Number.MAX_SAFE_INTEGER（約 9 千兆）的金額，double 已經表示不了每一元，餘數算出來是誤差，
+ * 刻度變成「9,990,000,000,000,000.134217728 億」。這麼大的金額只寫整數（四捨五入到 unit）。
+ */
 function withFraction(yuan: number, unit: number, digits: number): string {
+  if (yuan > Number.MAX_SAFE_INTEGER) return groupThousands(Math.round(yuan / unit));
   const whole = Math.floor(yuan / unit);
   const rest = yuan - whole * unit;
   const fraction = rest > 0 ? String(rest).padStart(digits, "0").replace(/0+$/, "") : "";
@@ -338,7 +348,14 @@ export function buildProjectionModel(data: YearlyData[], events: CustomEvent[] =
     portfolio: hasLoan ? data.map((d) => toPlotValue(d.portfolioValue ?? d.assets)) : null,
     markers,
     references: [],
-    table: { caption: "資產成長曲線：每一年的數字", rowHeader: "年", columns, rows },
+    table: {
+      caption: "資產成長曲線：每一年的數字",
+      rowHeader: "年",
+      columns,
+      rows,
+      // 事件名稱可能很長（「結婚、買房、生小孩：支出 1 億 2,345 萬元」），一行放不下時要能換行
+      ...(hasEvents ? { wrapColumns: [columns.length - 1] } : {}),
+    },
     summary: `資產成長曲線：第 ${last.year} 年帳面淨資產 ${formatTWD(last.assets)}，換算成今天的購買力 ${formatTWD(last.realAssets)}，累計投入本金 ${formatTWD(last.invested)}`,
   };
 }

@@ -12,13 +12,24 @@ describe("expandedSliderMax (how far the slider grows when a value is above its 
     assert.equal(expandedSliderMax(101), 152);
   });
 
-  test("huge or infinite values never make the slider max Infinity", () => {
+  // 以前放大到 MAX_MONEY_INPUT 的 1.5 倍（1,500 兆），拉滑桿就能超過數字框的上限；現在最多到上限本身
+  test("huge or infinite values never make the slider max Infinity, nor larger than the money cap", () => {
     for (const value of [1.5e308, Number.MAX_VALUE, 3e16, Number.POSITIVE_INFINITY, Number.NaN]) {
       const max = expandedSliderMax(value);
       assert.ok(Number.isFinite(max), String(value));
-      assert.equal(max, MAX_MONEY_INPUT * 1.5, String(value));
+      assert.equal(max, MAX_MONEY_INPUT, String(value));
     }
-    assert.equal(expandedSliderMax(MAX_MONEY_INPUT), MAX_MONEY_INPUT * 1.5);
+    assert.equal(expandedSliderMax(MAX_MONEY_INPUT), MAX_MONEY_INPUT);
+    assert.equal(expandedSliderMax(MAX_MONEY_INPUT * 0.8), MAX_MONEY_INPUT, "0.8 × 1.5 = 1.2 倍，夾回上限");
+  });
+
+  // 曾經的問題：放大時不看欄位自己的上限。投資報酬率打到上限 20%，滑桿放大到 30%，拉到底就是 30%，超過數字框能打的值。
+  test("the slider never grows past the field's own hard max", () => {
+    assert.equal(expandedSliderMax(18, 20), 20, "18 × 1.5 = 27，但上限是 20");
+    assert.equal(expandedSliderMax(12, 20), 18, "沒碰到上限時照舊放大 1.5 倍");
+    assert.equal(expandedSliderMax(70, 80), 80);
+    for (const value of [1e9, Number.POSITIVE_INFINITY, Number.NaN]) assert.equal(expandedSliderMax(value, 16), 16, String(value));
+    assert.equal(expandedSliderMax(5, Number.NaN), 8, "上限不是數字時退回金額上限");
   });
 });
 
