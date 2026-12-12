@@ -2,25 +2,18 @@ import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV === "development";
 
-// 蒙地卡羅 API 所在的 origin（只允許瀏覽器連到這一個外部主機）。
-// 從環境變數推導，換 API Gateway 網址時不用改這裡。
-const mcApiOrigin = (() => {
-  try {
-    return process.env.NEXT_PUBLIC_MC_API_URL ? new URL(process.env.NEXT_PUBLIC_MC_API_URL).origin : "";
-  } catch {
-    return "";
-  }
-})();
-
 // 靜態頁面無法使用 nonce（Next.js 會強制改成動態渲染），因此 script-src 保留 'unsafe-inline'
 // 給 App Router 的 RSC inline script；其餘指令維持嚴格。開發模式 React 需要 'unsafe-eval' 與 HMR websocket。
+// 蒙地卡羅已改在瀏覽器的 Web Worker 計算（lib/montecarlo.worker.ts，打包成同源的 /_next/static chunk），
+// 所以 connect-src 不再放行任何外部主機，worker-src 只允許本站。
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self' data:",
-  `connect-src 'self' ${mcApiOrigin}${isDev ? " ws: wss:" : ""}`.trim(),
+  `connect-src 'self'${isDev ? " ws: wss:" : ""}`,
+  "worker-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

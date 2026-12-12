@@ -32,6 +32,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# 範例檔只放變數名稱與說明，沒有任何值，要進 repo
+!.env.example
 
 # vercel
 .vercel

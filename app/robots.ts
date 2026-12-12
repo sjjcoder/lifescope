@@ -10,8 +10,9 @@ import { SITE } from "@/lib/site";
 //   Apple     Applebot（Spotlight／Siri 搜尋）          vs  Applebot-Extended（Apple Intelligence 訓練）
 // 因此封鎖訓練型並不會讓網站從 AI 答案或搜尋結果中消失——前提是檢索型要放行。
 //
-// ⚠️ robots.txt 只是君子協定，惡意爬蟲可以偽裝 UA 直接忽略它。
-// 真正的濫用與帳單防護在 API Gateway 的速率限制與 Lambda 的 Origin 檢查（見 backend/README.md）。
+// ⚠️ robots.txt 只是君子協定，惡意爬蟲可以偽裝 UA 直接忽略它，這裡只是禮貌性的聲明。
+// 網站沒有後端：所有試算（含蒙地卡羅）都在使用者的瀏覽器裡跑，CSP 的 connect-src 只放行本站，
+// 所以爬蟲再多也只是在讀靜態頁面，不會產生運算帳單。舊的 Lambda 已不再被網站呼叫（見 backend/README.md 開頭）。
 
 // 檢索／回答型：會把使用者帶回來或標註引用來源，全部放行。
 const SEARCH_AND_ANSWER_BOTS = [

@@ -18,3 +18,6 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    # 和 npm 一樣：新版本先冷卻 7 天再升（ci.yml 的 action 已釘到 commit SHA，冷卻才有作用）
+    cooldown:
+      default-days: 7
