@@ -1,33 +1,99 @@
 @import "tailwindcss";
 
+/* ===== 顏色：深色（預設）與淺色兩套，變數名稱完全一樣 =====
+   選哪一套：
+   - 使用者在導覽列選了「深色」或「淺色」→ <html data-theme="dark|light">（app/layout.tsx 的 inline script 在畫面出現前就設好）。
+   - 選「跟隨系統」或從沒選過 → 沒有 data-theme，看作業系統的 prefers-color-scheme（下面的 @media）。
+   - 列印一律用淺色。
+   淺色那一套寫了三次（系統偏好淺色的 @media 裡一次、[data-theme="light"] 一次、@media print 一次），三段必須一模一樣。
+   改顏色後跑 npm test：tests/contrast.test.ts 會檢查三段是否一致，並用 WCAG 公式量每一組「文字／底色」都 ≥ 4.5:1
+   （清單與算法在 scripts/check-contrast.mjs，npm run check:contrast 會印出完整對照表）。 */
 :root {
+  color-scheme: dark;
+
   /* Brand Colors - Deep Finance Dark Theme */
   --bg-primary: #0B0F1A;
   --bg-secondary: #111827;
   --bg-card: #1a2332;
   --bg-card-hover: #212d3f;
+  /* --bg-elevated 不放字，只畫捲軸。 */
   --bg-elevated: #243044;
+  /* 滑桿的軌道（WCAG 1.4.11 ≥ 3:1，看得出滑桿在哪裡、多長）。原本和捲軸共用 --bg-elevated，深色主題下軌道對卡片只有 1.2:1。
+     另外設一個變數，捲軸維持原本的顏色。淺色沿用原本的 #7F8EA3（卡片上 3.3:1）。圓鈕對卡片 ≥ 7:1，不靠圓鈕對軌道分辨位置。 */
+  --slider-track: #6B7A90;
+  /* 開關（SimulatorInputs.tsx 的 ToggleTrack）：圓鈕固定是白色。關閉時軌道用 --toggle-off，打開時用各區塊的 --toggle-on-*。
+     開、關兩種狀態、兩套主題都要 ≥ 3:1（WCAG 1.4.11）：白色圓鈕對軌道（看得出圓鈕在左邊還是右邊），軌道對卡片（看得出開關在哪裡、開了沒有）。
+     不要用 Tailwind 的 bg-emerald-500 這類固定色：琥珀、翠綠在淺色卡片上，連白色圓鈕都只有 2.1～2.5:1。
+     關閉時原本用 --bg-elevated，深色主題下軌道對卡片只有 1.2:1，只看得到一顆白點。
+     scripts/check-contrast.mjs 的圖形段會逐一量這些顏色；打開時的顏色只有琥珀、翠綠在淺色主題另外調深。 */
+  --toggle-off: #6B7A90;
+  --toggle-on-amber: #D06000;
+  --toggle-on-emerald: #008F5D;
+  --toggle-on-pink: #F6339A;
+  --toggle-on-blue: #2B7FFF;
+  --toggle-on-red: #FB2C36;
+  --toggle-on-indigo: #615FFF;
+  /* 半透明的底：毛玻璃卡片、固定在上方的導覽列、圖表提示框、事件卡片內層、滑鼠移上去的底色 */
+  --bg-glass: rgba(26, 35, 50, 0.8);
+  --bg-nav: rgba(11, 15, 26, 0.85);
+  --bg-tooltip: rgba(26, 35, 50, 0.95);
+  --bg-inset: rgba(0, 0, 0, 0.2);
+  --bg-hover: rgba(255, 255, 255, 0.06);
 
   /* Accent - Vibrant Teal/Cyan */
   --accent-primary: #00D4AA;
   --accent-primary-dim: rgba(0, 212, 170, 0.15);
-  --accent-secondary: #3B82F6;
+  /* 調亮自 #3B82F6：原色當文字（圖例、標籤、說明）在卡片上只有 4.3~4.5:1，換成 #60A5FA 後 ≥ 6.5:1。
+     底色用的 -dim 維持原本的藍，不影響版面。 */
+  --accent-secondary: #60A5FA;
   --accent-secondary-dim: rgba(59, 130, 246, 0.15);
   --accent-warning: #F59E0B;
   --accent-danger: #EF4444;
   --accent-success: #10B981;
 
-  /* Gradients */
-  --gradient-hero: linear-gradient(135deg, #00D4AA 0%, #3B82F6 50%, #8B5CF6 100%);
+  /* Gradients。--gradient-hero 只用在大標題的漸層字：尾端原本是 #3B82F6、#8B5CF6，
+     在首頁背景光暈上只有 3.1~3.6:1，改成同色系亮一階的 #60A5FA、#A78BFA 後 ≥ 4.8:1。 */
+  --gradient-hero: linear-gradient(135deg, #00D4AA 0%, #60A5FA 50%, #A78BFA 100%);
   --gradient-card: linear-gradient(145deg, rgba(0,212,170,0.08) 0%, rgba(59,130,246,0.08) 100%);
+  /* 主要按鈕（亮綠漸層）兩套主題都一樣，上面的字固定用深色 --text-on-gradient */
   --gradient-button: linear-gradient(135deg, #00D4AA 0%, #00B894 100%);
+  --text-on-gradient: #0B0F1A;
 
   /* Text */
   --text-primary: #F1F5F9;
   --text-secondary: #94A3B8;
-  /* 調亮自 #64748B：原色在深色卡片背景上對比度僅 3.3~4.0:1，未達 WCAG AA 一般文字的 4.5:1 門檻 */
-  --text-muted: #7C8CA3;
+  /* 次要文字。#64748B → #7C8CA3 → #8695AB：前一版在卡片上剛好 4.5:1，放到琥珀／藍色淡底的提示框只剩 4.1~4.4:1。
+     這一版在全站所有實際底色上都 ≥ 4.6:1（卡片上 5.4:1），仍比 --text-secondary 暗一階，看得出層次。
+     易讀標準：不准用 opacity 把文字變淡，要淡就用這個顏色。 */
+  --text-muted: #8695AB;
   --text-accent: #00D4AA;
+  /* 有意義的彩色字（錯誤、提醒、收入／支出、各區塊的強調色）。不要在元件裡寫 text-red-400 這類固定色：
+     淺色主題下它們在白底上都不到 4.5:1。 */
+  --text-danger: #F87171;
+  --text-warning: #FBBF24;
+  --text-success: #34D399;
+  --text-info: #93C5FD;
+  --text-pink: #F9A8D4;
+  --text-violet: #C4B5FD;
+
+  /* 圖表專用：線條與色帶。扇形圖的中位線與內圈邊線畫在色帶上面，用比 --accent-primary 亮的青綠，
+     在色帶上才有 3:1 以上（--accent-primary 在色帶上只有 2.7:1）。0 元參考線可能穿過色帶，
+     用淡紅色（--accent-danger 在色帶上只有 1.4:1）。 */
+  --chart-amber: #F59E0B;
+  --chart-band-outer: rgba(96, 165, 250, 0.18);
+  --chart-band-inner: rgba(0, 212, 170, 0.42);
+  --chart-median: #99F6E4;
+  --chart-zero: #FECACA;
+  /* 圖表的橫向格線（Chart.js 畫在 canvas 上，components/charts/ChartCanvas.tsx 經 lib/chartTheme.ts 讀這個值）。
+     曾經用 --border-subtle（不到 1.3:1），格線幾乎看不到，也沒有量過；現在和其他線一樣 ≥ 3:1，畫成細虛線。 */
+  --chart-grid: #64748B;
+
+  /* 彩色淡底（上面放同色系的字）：刪除按鈕、提醒框。不要用 Tailwind 的 bg-red-500/20 這類寫法，
+     Tailwind 4 的調色盤和這裡量的顏色不同，對比檢查會量錯。 */
+  --bg-danger-soft: rgba(239, 68, 68, 0.2);
+  --bg-danger-soft-hover: rgba(239, 68, 68, 0.3);
+  --bg-warning-soft: rgba(245, 158, 11, 0.1);
+  --bg-info-soft: rgba(59, 130, 246, 0.1);
 
   /* Borders */
   --border-subtle: rgba(148, 163, 184, 0.1);
@@ -35,11 +101,184 @@
   /* 給獨立於卡片/輸入框邊框之外的「輕量按鈕」用，比 --border-subtle 更可見，避免看起來像純文字 */
   --border-chip: rgba(148, 163, 184, 0.35);
   --bg-chip: rgba(148, 163, 184, 0.06);
+  /* 次要按鈕（.btn-secondary：存檔、首頁與導覽列的「開始試算」等）的外框。不透明、兩套主題同一個顏色，
+     在頁面、區塊底、卡片、導覽列、首頁結尾的光暈上都 ≥ 3:1（scripts/check-contrast.mjs 的圖形段有量）。
+     原本用 --border-subtle（只有 1.15～1.28:1），長輩看不出那是一顆按鈕。 */
+  --border-button: #6B7A90;
 
   /* Shadows */
   --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.3);
   --shadow-glow: 0 0 30px rgba(0, 212, 170, 0.15);
   --shadow-button: 0 4px 15px rgba(0, 212, 170, 0.3);
+
+  /* 內文字級（Scope 易讀標準 v1）：手機 17px，平板以上 18px */
+  --fs-body: 1.0625rem;
+}
+
+/* 淺色（第 1 份）：作業系統偏好淺色，而且使用者沒有指定深色 */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg-primary: #F7F9FC;
+    --bg-secondary: #EDF1F7;
+    --bg-card: #FFFFFF;
+    --bg-card-hover: #F3F6FA;
+    --bg-elevated: #7F8EA3;
+    --slider-track: #7F8EA3;
+    --toggle-on-amber: #9A3F07;
+    --toggle-on-emerald: #066B4D;
+    --bg-glass: rgba(255, 255, 255, 0.92);
+    --bg-nav: rgba(247, 249, 252, 0.92);
+    --bg-tooltip: rgba(255, 255, 255, 0.97);
+    --bg-inset: rgba(15, 23, 42, 0.04);
+    --bg-hover: rgba(15, 23, 42, 0.06);
+    --accent-primary: #0B6158;
+    --accent-primary-dim: rgba(13, 148, 136, 0.12);
+    --accent-secondary: #1D4ED8;
+    --accent-secondary-dim: rgba(37, 99, 235, 0.1);
+    --accent-warning: #9A3F07;
+    --accent-danger: #DC2626;
+    --accent-success: #066B4D;
+    --gradient-hero: linear-gradient(135deg, #0B6158 0%, #1D4ED8 50%, #6D28D9 100%);
+    --gradient-card: linear-gradient(145deg, rgba(13,148,136,0.06) 0%, rgba(37,99,235,0.06) 100%);
+    --text-primary: #0F172A;
+    --text-secondary: #334155;
+    --text-muted: #475569;
+    --text-accent: #0B6158;
+    --text-danger: #A61B1B;
+    --text-warning: #9A3F07;
+    --text-success: #066B4D;
+    --text-info: #1D4ED8;
+    --text-pink: #BE185D;
+    --text-violet: #6D28D9;
+    --chart-amber: #A3470A;
+    --chart-band-outer: rgba(29, 78, 216, 0.14);
+    --chart-band-inner: rgba(11, 97, 88, 0.26);
+    --chart-median: #0B6158;
+    --chart-zero: #A61B1B;
+    --chart-grid: #7F8EA3;
+    --bg-danger-soft: rgba(239, 68, 68, 0.12);
+    --bg-danger-soft-hover: rgba(239, 68, 68, 0.18);
+    --border-subtle: rgba(15, 23, 42, 0.12);
+    --border-accent: rgba(11, 97, 88, 0.45);
+    --border-chip: rgba(51, 65, 85, 0.45);
+    --bg-chip: rgba(15, 23, 42, 0.03);
+    --shadow-card: 0 2px 12px rgba(15, 23, 42, 0.08);
+    --shadow-glow: 0 0 24px rgba(11, 97, 88, 0.12);
+    --shadow-button: 0 4px 15px rgba(0, 184, 148, 0.25);
+  }
+}
+
+/* 淺色（第 2 份）：使用者在導覽列選了「淺色」。內容必須和上面那份一模一樣 */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-primary: #F7F9FC;
+  --bg-secondary: #EDF1F7;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F3F6FA;
+  --bg-elevated: #7F8EA3;
+  --slider-track: #7F8EA3;
+  --toggle-on-amber: #9A3F07;
+  --toggle-on-emerald: #066B4D;
+  --bg-glass: rgba(255, 255, 255, 0.92);
+  --bg-nav: rgba(247, 249, 252, 0.92);
+  --bg-tooltip: rgba(255, 255, 255, 0.97);
+  --bg-inset: rgba(15, 23, 42, 0.04);
+  --bg-hover: rgba(15, 23, 42, 0.06);
+  --accent-primary: #0B6158;
+  --accent-primary-dim: rgba(13, 148, 136, 0.12);
+  --accent-secondary: #1D4ED8;
+  --accent-secondary-dim: rgba(37, 99, 235, 0.1);
+  --accent-warning: #9A3F07;
+  --accent-danger: #DC2626;
+  --accent-success: #066B4D;
+  --gradient-hero: linear-gradient(135deg, #0B6158 0%, #1D4ED8 50%, #6D28D9 100%);
+  --gradient-card: linear-gradient(145deg, rgba(13,148,136,0.06) 0%, rgba(37,99,235,0.06) 100%);
+  --text-primary: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --text-accent: #0B6158;
+  --text-danger: #A61B1B;
+  --text-warning: #9A3F07;
+  --text-success: #066B4D;
+  --text-info: #1D4ED8;
+  --text-pink: #BE185D;
+  --text-violet: #6D28D9;
+  --chart-amber: #A3470A;
+  --chart-band-outer: rgba(29, 78, 216, 0.14);
+  --chart-band-inner: rgba(11, 97, 88, 0.26);
+  --chart-median: #0B6158;
+  --chart-zero: #A61B1B;
+  --chart-grid: #7F8EA3;
+  --bg-danger-soft: rgba(239, 68, 68, 0.12);
+  --bg-danger-soft-hover: rgba(239, 68, 68, 0.18);
+  --border-subtle: rgba(15, 23, 42, 0.12);
+  --border-accent: rgba(11, 97, 88, 0.45);
+  --border-chip: rgba(51, 65, 85, 0.45);
+  --bg-chip: rgba(15, 23, 42, 0.03);
+  --shadow-card: 0 2px 12px rgba(15, 23, 42, 0.08);
+  --shadow-glow: 0 0 24px rgba(11, 97, 88, 0.12);
+  --shadow-button: 0 4px 15px rgba(0, 184, 148, 0.25);
+}
+
+/* 淺色（第 3 份）：列印。紙是白的，選了「深色」的人印出來也用淺色那一套（瀏覽器預設不印背景色，
+   深色主題的淺色字印在白紙上會看不見）。內容必須和上面兩份一模一樣（tests/contrast.test.ts 會比對）。 */
+@media print {
+  :root, :root[data-theme="dark"] {
+    color-scheme: light;
+    --bg-primary: #F7F9FC;
+    --bg-secondary: #EDF1F7;
+    --bg-card: #FFFFFF;
+    --bg-card-hover: #F3F6FA;
+    --bg-elevated: #7F8EA3;
+    --slider-track: #7F8EA3;
+    --toggle-on-amber: #9A3F07;
+    --toggle-on-emerald: #066B4D;
+    --bg-glass: rgba(255, 255, 255, 0.92);
+    --bg-nav: rgba(247, 249, 252, 0.92);
+    --bg-tooltip: rgba(255, 255, 255, 0.97);
+    --bg-inset: rgba(15, 23, 42, 0.04);
+    --bg-hover: rgba(15, 23, 42, 0.06);
+    --accent-primary: #0B6158;
+    --accent-primary-dim: rgba(13, 148, 136, 0.12);
+    --accent-secondary: #1D4ED8;
+    --accent-secondary-dim: rgba(37, 99, 235, 0.1);
+    --accent-warning: #9A3F07;
+    --accent-danger: #DC2626;
+    --accent-success: #066B4D;
+    --gradient-hero: linear-gradient(135deg, #0B6158 0%, #1D4ED8 50%, #6D28D9 100%);
+    --gradient-card: linear-gradient(145deg, rgba(13,148,136,0.06) 0%, rgba(37,99,235,0.06) 100%);
+    --text-primary: #0F172A;
+    --text-secondary: #334155;
+    --text-muted: #475569;
+    --text-accent: #0B6158;
+    --text-danger: #A61B1B;
+    --text-warning: #9A3F07;
+    --text-success: #066B4D;
+    --text-info: #1D4ED8;
+    --text-pink: #BE185D;
+    --text-violet: #6D28D9;
+    --chart-amber: #A3470A;
+    --chart-band-outer: rgba(29, 78, 216, 0.14);
+    --chart-band-inner: rgba(11, 97, 88, 0.26);
+    --chart-median: #0B6158;
+    --chart-zero: #A61B1B;
+    --chart-grid: #7F8EA3;
+    --bg-danger-soft: rgba(239, 68, 68, 0.12);
+    --bg-danger-soft-hover: rgba(239, 68, 68, 0.18);
+    --border-subtle: rgba(15, 23, 42, 0.12);
+    --border-accent: rgba(11, 97, 88, 0.45);
+    --border-chip: rgba(51, 65, 85, 0.45);
+    --bg-chip: rgba(15, 23, 42, 0.03);
+    --shadow-card: 0 2px 12px rgba(15, 23, 42, 0.08);
+    --shadow-glow: 0 0 24px rgba(11, 97, 88, 0.12);
+    --shadow-button: 0 4px 15px rgba(0, 184, 148, 0.25);
+  }
+}
+@media (min-width: 640px) {
+  :root {
+    --fs-body: 1.125rem;
+  }
 }
 
 @theme inline {
@@ -49,6 +288,20 @@
   --font-cjk: "Noto Sans TC", "Noto Sans CJK TC", "PingFang TC", "Microsoft JhengHei", "微軟正黑體", "Heiti TC", sans-serif;
   --font-sans: var(--font-inter), var(--font-cjk), system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* 字級下限（Scope 易讀標準 v1）：Tailwind 預設的 text-xs 是 12px、text-sm 14px、text-base 16px，
+     全都低於「次要文字 ≥ 15px、內文 ≥ 18px（手機 17px）」。直接把整套字級往上墊，
+     以後誰寫了 text-xs 也不會再出現小於 15px 的字。不要在元件裡用 text-[10px] 這類任意值繞過。 */
+  --text-xs: 0.9375rem;      /* 15px：註腳、單位、次要說明的下限 */
+  --text-xs--line-height: 1.6;
+  --text-sm: 1rem;           /* 16px：說明文字、標籤 */
+  --text-sm--line-height: 1.6;
+  --text-base: var(--fs-body); /* 17px / 18px：內文 */
+  --text-base--line-height: 1.7;
+  --text-lg: 1.25rem;        /* 20px */
+  --text-lg--line-height: 1.6;
+  --text-xl: 1.375rem;       /* 22px */
+  --text-xl--line-height: 1.5;
 }
 
 * {
@@ -60,6 +313,8 @@ body {
   background: var(--bg-primary);
   color: var(--text-primary);
   font-family: var(--font-inter), var(--font-cjk), system-ui, sans-serif;
+  font-size: var(--fs-body);
+  line-height: 1.7;
   overflow-x: hidden;
 }
 
@@ -69,6 +324,9 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    /* 延遲也要歸零：.animate-delay-* 在延遲期間是 opacity: 0，不歸零的話首頁標題會先隱形 0.1～0.4 秒再跳出來 */
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
   }
   .glass-card:hover, .btn-accent:hover {
     transform: none;
@@ -77,7 +335,7 @@ body {
 
 /* Glassmorphism Card */
 .glass-card {
-  background: rgba(26, 35, 50, 0.8);
+  background: var(--bg-glass);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--border-subtle);
@@ -94,7 +352,7 @@ body {
 /* Accent Button */
 .btn-accent {
   background: var(--gradient-button);
-  color: #0B0F1A;
+  color: var(--text-on-gradient);
   font-weight: 600;
   padding: 12px 28px;
   border-radius: 12px;
@@ -119,7 +377,7 @@ body {
   font-weight: 500;
   padding: 12px 28px;
   border-radius: 12px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-button);
   cursor: pointer;
   transition: all 0.3s ease;
 }
@@ -148,7 +406,9 @@ body {
   border-radius: 10px;
   padding: 10px 14px;
   color: var(--text-primary);
-  font-size: 15px;
+  /* ≥ 16px 才不會在 iOS 點進去時自動放大；高度至少 44px 方便手指點 */
+  font-size: 1.0625rem;
+  min-height: 2.75rem;
   transition: all 0.2s ease;
   width: 100%;
 }
@@ -163,21 +423,22 @@ input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 6px;
-  /* 視覺軌道維持 6px 細線，但用透明的上下 padding 把「點軌道跳值」的實際可點擊帶撐到接近 44px，
-     不改變版面看到的粗細 */
-  padding-block: 19px;
+  /* 視覺軌道維持 6px 細線（畫在 ::-webkit-slider-runnable-track / ::-moz-range-track），
+     元素本身 44px 高，整條都點得到。全站是 border-box，所以要直接設 height，不能只靠 padding
+     （之前 height: 6px + padding 19px 實際只有 38px）。 */
+  height: 2.75rem;
+  padding-block: calc((2.75rem - 6px) / 2);
   background: transparent;
   outline: none;
 }
 input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
-  background: var(--bg-elevated);
+  background: var(--slider-track);
   border-radius: 3px;
 }
 input[type="range"]::-moz-range-track {
   height: 6px;
-  background: var(--bg-elevated);
+  background: var(--slider-track);
   border-radius: 3px;
 }
 input[type="range"]::-webkit-slider-thumb {
@@ -221,13 +482,25 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   border: 1px solid var(--border-chip);
   color: var(--text-secondary);
 }
+/* 快捷按鈕共用尺寸：手指可點的高度 ≥ 44px、字 ≥ 15px */
+.chip-size {
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font-size: 0.9375rem;
+  display: inline-flex;
+  align-items: center;
+}
 .chip-button:hover {
   border-color: var(--accent-primary);
   color: var(--text-primary);
 }
-.chip-button:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--accent-primary-dim);
+/* 鍵盤焦點框要清楚（易讀標準 §2、WCAG 1.4.11 ≥ 3:1）。原本的 3px --accent-primary-dim 陰影對卡片只有 1.15～1.35:1，幾乎看不見；
+   --accent-primary 對卡片是 7:1 以上（scripts/check-contrast.mjs 的圖形段有量）。
+   掛在 .chip-size 上（選中、沒選中都有）：以前只掛在 .chip-button，選中的那顆沒有 chip-button，焦點框變回瀏覽器預設的樣子，兩種長得不一樣。 */
+.chip-button:focus-visible,
+.chip-size:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
 }
 
 /* Animated gradient text */
@@ -269,22 +542,271 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   animation: pulseGlow 2s ease-in-out infinite;
 }
 
-/* Recharts custom styling */
-.recharts-cartesian-grid-horizontal line,
-.recharts-cartesian-grid-vertical line {
-  stroke: var(--border-subtle) !important;
+/* 圖表（Chart.js 畫在 canvas 上，components/charts/ChartCanvas.tsx）。
+   canvas 上的字與線的顏色由 lib/chartTheme.ts 讀 CSS 變數；這裡是 canvas 旁邊的 HTML：提示框、圖例、事件標記、操作說明。 */
+.chart-frame {
+  position: relative; /* Chart.js 依這個框的大小調整 canvas；提示框、事件標記也以它定位 */
+  width: 100%;
 }
-.recharts-text {
-  fill: var(--text-muted) !important;
-  font-size: 12px !important;
+/* 選年份的框（role="slider"，canvas 的上一層）：Chart.js 依 canvas 的上一層決定大小，所以撐滿圖框。
+   鍵盤可以移到圖上（按 ← → 換年份），焦點框和 chip 一樣是 2px 強調色（卡片上 ≥ 3:1，check-contrast 有量） */
+.chart-slider {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.chart-slider:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+/* 圖、提示框、圖例、操作說明的外框（ChartCanvas 最外層）：大螢幕的提示框以它定位 */
+.chart-figure {
+  position: relative;
+}
+/* 提示框：點一下、手指點、滑過、鍵盤都會出現。底色與字色是 check-contrast 量過的「圖表提示框」。
+   提示框裡是每一年的金額，是這張圖的主要內容，字和內文一樣大（易讀標準：手機 ≥ 17px、其他 ≥ 18px，行高 ≥ 1.6）。
+   曾經的問題：換掉 Recharts 時寫成 15px（說明、註腳的字級），舊版提示框沿用內文字級，長輩最常看的數字反而變小了。
+   大螢幕：疊在圖的上方，水平位置跟著那一年（--tip-left），用 translateX 的百分比（--tip-shift）讓它在左右兩端都不會超出圖框。
+   窄螢幕：見下面的 @media，放在圖框下方。 */
+.chart-tooltip {
+  position: absolute;
+  top: 8px;
+  left: var(--tip-left, 0px);
+  transform: translateX(var(--tip-shift, 0%));
+  z-index: 3;
+  pointer-events: none;
+  width: max-content;
+  max-width: min(22rem, 100%);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-tooltip);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-card);
+  color: var(--text-primary);
+  font-size: var(--fs-body);
+  line-height: 1.6;
+}
+.chart-tooltip-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+/* 每一項是「欄名 金額」。放不下一行時，金額整個換到下一行（靠右），不會被拆開。 */
+.chart-tooltip dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 0.75rem;
+}
+/* 只有欄名可以換行 */
+.chart-tooltip dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* 金額不拆成兩行。曾經的問題：dd 設了 overflow-wrap: anywhere，手機上「1 億 2,346 萬」被拆成「1 億 2,346」和「萬」兩行 */
+.chart-tooltip dd {
+  margin-left: auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 文字欄（這一年的事件名稱）可能很長，照常換行，不撐出橫向捲軸 */
+.chart-tooltip dd[data-wrap] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* 窄螢幕（手機、或大螢幕放大到 200%）：不疊在圖上，放在圖框下方、跟著頁面排版，字級不縮小。
+   曾經的問題：手機上圖框約 300px 寬，提示框疊在圖上幾乎蓋住整張圖，手指一放開就看不到線。
+   斷點 40rem 和 Tailwind 的 sm 一樣（瀏覽器預設字級放大時跟著放大）。 */
+@media (width < 40rem) {
+  .chart-tooltip {
+    position: static;
+    left: auto;
+    transform: none;
+    width: auto;
+    max-width: none;
+    margin-top: 0.75rem;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}
+/* 人生事件標記：看得到的圓點 14px，按鈕本身 44×44px（易讀標準：可點的東西 ≥ 44px），中心對準那一年的點 */
+.chart-marker {
+  position: absolute;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.chart-marker:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 0;
+}
+.chart-marker-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  border: 2px solid var(--accent-primary);
+}
+/* 事件名稱：字外面描一圈 2px 的實心卡片底色（和 canvas 上參考線標籤的描邊一樣），不管底下畫了什麼，
+   字和描邊的對比都是 check-contrast 量的「實心卡片」；不用整塊底色，底下的線還看得到。 */
+.chart-marker-label {
+  position: absolute;
+  bottom: calc(50% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 10em;
+  padding: 0 0.25rem;
+  color: var(--text-primary);
+  text-shadow:
+    -2px -2px 0 var(--bg-card), 0 -2px 0 var(--bg-card), 2px -2px 0 var(--bg-card),
+    -2px 0 0 var(--bg-card), 2px 0 0 var(--bg-card),
+    -2px 2px 0 var(--bg-card), 0 2px 0 var(--bg-card), 2px 2px 0 var(--bg-card);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chart-marker[data-align="start"] .chart-marker-label {
+  left: 0;
+  transform: none;
+}
+.chart-marker[data-align="end"] .chart-marker-label {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.chart-marker[data-below="true"] .chart-marker-label {
+  bottom: auto;
+  top: calc(50% + 10px);
+}
+/* 圖例：HTML 文字（次要文字色、15px），前面的小線段是那條線的顏色與樣式（實線／虛線），色帶是一塊色塊 */
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 1.25rem;
+  margin-top: 0.75rem;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+.chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.chart-legend-swatch {
+  display: inline-block;
+  flex: none;
+  width: 28px;
+}
+.chart-legend-solid,
+.chart-legend-dashed {
+  height: 0;
+  border-top-width: 3px;
+  border-top-style: solid;
+}
+.chart-legend-dashed {
+  border-top-style: dashed;
+}
+.chart-legend-band {
+  height: 14px;
+  border-width: 1px;
+  border-style: dashed;
+  border-radius: 3px;
+}
+.chart-hint {
+  margin-top: 0.5rem;
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* 「用表格看」：圖表的同一份數字（components/charts/ChartOrTable.tsx）。
+   欄名固定在框的上方，往下捲還看得到；第一欄（哪一年）固定在左邊，往右捲也對得上是哪一年。
+   數字靠右、等寬數字，上下對齊好比較；隔行加淡底，眼睛不容易跳行。 */
+.chart-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.chart-table th,
+.chart-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+.chart-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: right;
+  vertical-align: bottom;
+  /* 欄名很長（例如「換算成今天的購買力（扣掉通膨）」），不換行的話手機上一欄就比整個框還寬 */
+  white-space: normal;
+  min-width: 7em;
+}
+.chart-table thead th:first-child,
+.chart-table tbody th {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  border-right: 1px solid var(--border-subtle);
+}
+/* 左上角那格同時固定在上方和左邊，要蓋在其他欄名和年份上面 */
+.chart-table thead th:first-child {
+  z-index: 3;
+}
+.chart-table tbody th {
+  z-index: 1;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+/* 固定的年份欄要有不透明的底（不然往右捲時數字會從底下透出來），隔行的淡底再疊上去 */
+.chart-table tbody tr:nth-child(even) th {
+  background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-card);
+}
+.chart-table td {
+  color: var(--text-primary);
+  text-align: right;
+}
+.chart-table tbody tr:nth-child(even) {
+  background: var(--bg-hover);
+}
+
+/* 輸入框的提示字（placeholder）：瀏覽器預設是半透明的字色，對比不夠；改用次要文字色 */
+.input-field::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
 }
 
 /* Tab styling */
 .tab-button {
-  padding: 10px 20px;
+  padding: 8px 14px;
+  min-height: 2.75rem;
   border-radius: 10px;
   font-weight: 500;
-  font-size: 14px;
+  font-size: 1.0625rem;
+  line-height: 1.4;
   transition: all 0.2s ease;
   cursor: pointer;
   border: 1px solid transparent;
@@ -295,10 +817,13 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   color: var(--text-primary);
   background: var(--bg-card);
 }
+/* 選中的分頁：邊框用 --accent-primary（區塊底上 ≥ 6:1）並加粗。原本邊框是半透明的 --border-accent（不到 2.1:1），
+   淡底和字色也都和沒選中的差不到 3:1，只看得出「好像有點不一樣」（比照 ChoiceButtons：選中要有 ≥ 3:1 的強調色邊框）。 */
 .tab-button.active {
   background: var(--accent-primary-dim);
   color: var(--accent-primary);
-  border-color: var(--border-accent);
+  border-color: var(--accent-primary);
+  font-weight: 600;
 }
 
 /* Number formatting */
@@ -329,6 +854,11 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   .no-print, nav, footer { display: none !important; }
   body { background: #fff !important; color: #000 !important; }
   .glass-card, .stat-card { backdrop-filter: none; box-shadow: none; break-inside: avoid; border-color: #ccc; background: #fff; }
+  /* 「用表格看」印出來要是完整的表：拿掉捲動框的高度上限，欄名不固定、字可以換行，卡片可以跨頁 */
+  .glass-card:has(.chart-table-scroll) { break-inside: auto; }
+  .chart-table-scroll { max-height: none !important; overflow: visible !important; }
+  .chart-table thead th { position: static; }
+  .chart-table th, .chart-table td { white-space: normal; overflow-wrap: anywhere; }
 }
 
 /* Disable native spinner arrows on input[type="number"] */

@@ -24,18 +24,18 @@ export default function SimulatorError({ error, reset }: { error: Error & { dige
       <div className="glass-card p-8 max-w-md w-full text-center">
         <div className="text-5xl mb-4">🧯</div>
         <h1 className="text-xl font-bold mb-2">模擬器暫時出了點問題</h1>
-        <p className="text-sm mb-6" style={{ color: "var(--text-secondary)" }}>
-          可能是瀏覽器裡儲存的劇本資料損毀，或是一次暫時性的錯誤。你的輸入沒有被上傳，重試不會有任何損失。
+        <p className="text-base mb-6" style={{ color: "var(--text-secondary)" }}>
+          可能是瀏覽器裡存的劇本壞掉了，或只是暫時出錯。你輸入的數字沒有上傳。請先按「重試」；還是不行，再按「清除本機劇本並重試」。
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <button onClick={reset} className="btn-accent text-sm !py-2.5 !px-6 cursor-pointer">
+          <button type="button" onClick={reset} className="btn-accent text-base min-h-11 !py-2.5 !px-6 cursor-pointer">
             重試
           </button>
-          <button onClick={clearLocalScenarios} className="btn-secondary text-sm !py-2.5 !px-6 cursor-pointer">
+          <button type="button" onClick={clearLocalScenarios} className="btn-secondary text-base min-h-11 !py-2.5 !px-6 cursor-pointer">
             清除本機劇本並重試
           </button>
         </div>
-        <Link href="/" className="inline-block mt-6 text-xs underline underline-offset-2" style={{ color: "var(--text-muted)" }}>
+        <Link href="/" className="inline-flex items-center min-h-11 mt-4 text-sm underline underline-offset-2" style={{ color: "var(--text-secondary)" }}>
           回首頁
         </Link>
       </div>

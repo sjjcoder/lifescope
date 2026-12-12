@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 
 import charts  # noqa: E402
 from engine import (BasicParams, CRISIS_SCENARIOS, HousingParams, MCParams, build_mc_payload,  # noqa: E402
-                    calculate_fire_year, calculate_housing_compare, calculate_projection, format_twd,
+                    calculate_fire_year, calculate_housing_compare, calculate_projection, effective_grace_years, format_twd,
                     housing_crossover_year, monthly_loan_payment, project_goal_fv, required_monthly_investment,
                     required_return, required_years, run_mc)
 
@@ -58,7 +58,13 @@ def compute(order: dict) -> dict:
         f"報酬 {format_twd(last['returns'])}。以 {p.inflationRate:g}% 通膨折算，這筆錢相當於今天的 {format_twd(last['realAssets'])}，"
         f"購買力只剩名目的 {real_ratio:.0%}。看規劃時請用「今日購買力」那條線，名目數字會讓人高估。"
     )
-    if fire is not None:
+    # 和網站一樣：月支出是 0 時「淨資產 × 4% ≥ 支出」永遠成立，算出來的「現在」沒有意義，改成請對方填支出
+    no_expense = p.monthlyExpense <= 0
+    if no_expense:
+        proj_comment += " 月支出是 0 元，還不能用 4% 法則估算何時可以財務自由；請填上大約每個月花多少錢，再重新產生報告。"
+    elif fire == 0:
+        proj_comment += " 依 4% 法則，現在淨資產的 4% 就已經能支付今年的家庭開支。"
+    elif fire is not None:
         proj_comment += f" 依 4% 法則，第 {fire} 年起淨資產的 4% 就能支付當年的家庭開支。"
     else:
         proj_comment += " 依 4% 法則，這組參數在 100 年內無法讓 4% 的淨資產覆蓋家庭開支；需要提高投入或降低支出。"
@@ -129,7 +135,15 @@ def compute(order: dict) -> dict:
         hrows = calculate_housing_compare(hp)
         cross = housing_crossover_year(hrows)
         loan = hp.housePrice * (1 - hp.downPaymentPercent / 100)
-        mortgage = monthly_loan_payment(loan, hp.loanRate, max(1, hp.loanYears - hp.graceYears))
+        grace = effective_grace_years(hp.loanYears, hp.graceYears)
+        mortgage = monthly_loan_payment(loan, hp.loanRate, max(1, hp.loanYears - grace))
+        # 和網站的房貸頁籤一樣：輸入的寬限期和試算用的不一樣時，說明用了幾年、為什麼
+        if not (hp.graceYears > 0) or grace == hp.graceYears:
+            grace_note = ""
+        elif hp.graceYears >= hp.loanYears:
+            grace_note = f"寬限期最長只能到貸款年限的前一年，這裡用 {grace} 年計算。"
+        else:
+            grace_note = f"寬限期以整年計算，這裡用 {grace} 年計算。"
         end = hrows[-1]
         diff = end["buyNetWorth"] - end["rentNetWorth"]
         winner = "買房" if diff > 0 else "租屋"
@@ -141,6 +155,7 @@ def compute(order: dict) -> dict:
             "params": hp, "rows": hrows, "crossover": cross,
             "crossover_text": f"第 {cross} 年" if cross is not None else "未追過",
             "monthly_mortgage": mortgage, "commentary": h_comment,
+            "grace_years": grace, "grace_note": grace_note,
             "chart": charts.housing_chart(hrows, cross),
         }
 
@@ -159,7 +174,8 @@ def compute(order: dict) -> dict:
         "generated_at": dt.date.today().strftime("%Y 年 %m 月 %d 日"),
         "overview": {
             "final_assets": last["assets"], "final_real": last["realAssets"],
-            "fire_text": f"第 {fire} 年" if fire is not None else "100 年內未達",
+            "fire_text": ("未填支出" if no_expense
+                          else "現在" if fire == 0 else (f"第 {fire} 年" if fire is not None else "100 年內未達")),
             "mc_base_success": base["successRate"],
             "leverage_text": lev_text, "stages_text": stages_text,
         },
@@ -180,8 +196,8 @@ def compute(order: dict) -> dict:
 
 def main():
     ap = argparse.ArgumentParser(description="LifeScope 個人化報告產生器")
-    ap.add_argument("order", nargs="?", help="訂單參數 JSON")
-    ap.add_argument("-o", "--output", default=None, help="輸出 PDF 路徑（預設與訂單同名）")
+    ap.add_argument("order", nargs="?", help="參數 JSON 檔")
+    ap.add_argument("-o", "--output", default=None, help="輸出 PDF 路徑（預設與參數檔同名）")
     ap.add_argument("--sample", action="store_true", help="用 sample_order.json 產生範例報告")
     args = ap.parse_args()
 
@@ -194,7 +210,12 @@ def main():
 
     out = args.output or os.path.splitext(order_path)[0] + ".pdf"
     from pdf import build_pdf  # 延後 import：字型註冊只在真的要輸出時做
-    result = compute(order)
+    try:
+        result = compute(order)
+    except ValueError as e:
+        # 參數檔的欄位是 null 或不是數字（engine.py 的 _checked_fields）：直接說是哪個欄位，不印一長串 traceback
+        print(f"參數檔有問題：{e}", file=sys.stderr)
+        sys.exit(2)
     build_pdf(result, out)
     print(f"完成：{out}")
 

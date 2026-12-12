@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import subprocess
@@ -68,12 +69,13 @@ def run_ts(order: dict) -> dict:
     return json.loads(res.stdout)
 
 
-def main() -> int:
-    ts = run_ts(ORDER)
-    p = BasicParams.from_dict(ORDER["params"])
-    p.isLeverageEnabled = ORDER["isLeverageEnabled"]
-    stages = ORDER["lifeStages"]
-    g = ORDER["goal"]
+def compare(order: dict, label: str) -> tuple[int, int]:
+    """比對一組參數，回傳（不一致的數量, 比對了幾組數字）"""
+    ts = run_ts(order)
+    p = BasicParams.from_dict(order["params"])
+    p.isLeverageEnabled = order["isLeverageEnabled"]
+    stages = order["lifeStages"]
+    g = order["goal"]
     failures = 0
 
     py_rows = calculate_projection(p)
@@ -81,19 +83,19 @@ def main() -> int:
         for key in ("assets", "realAssets", "invested", "returns", "loanBalance"):
             if abs(a[key] - b[key]) > 1:
                 failures += 1
-                print(f"[projection] year {a['year']} {key}: py={a[key]} ts={b[key]}")
+                print(f"[{label} projection] year {a['year']} {key}: py={a[key]} ts={b[key]}")
 
     fire = calculate_fire_year(p, stages)
     if fire != ts["fire"]:
         failures += 1
-        print(f"[fire] py={fire} ts={ts['fire']}")
+        print(f"[{label} fire] py={fire} ts={ts['fire']}")
 
-    h = HousingParams.from_dict(ORDER["housingParams"])
+    h = HousingParams.from_dict(order["housingParams"])
     for a, b in zip(calculate_housing_compare(h), ts["housing"]):
         for key in ("rentNetWorth", "buyNetWorth", "rentCumCost", "buyCumCost"):
             if abs(a[key] - b[key]) > 1:
                 failures += 1
-                print(f"[housing] year {a['year']} {key}: py={a[key]} ts={b[key]}")
+                print(f"[{label} housing] year {a['year']} {key}: py={a[key]} ts={b[key]}")
 
     checks = {
         "reqMonthly": required_monthly_investment(g["targetAssets"], g["targetYears"], p.annualReturn, p.currentAssets, p.salaryGrowthRate),
@@ -103,9 +105,25 @@ def main() -> int:
     for key, val in checks.items():
         if val != ts[key] and not (isinstance(val, float) and abs(val - ts[key]) < 0.011):
             failures += 1
-            print(f"[goal] {key}: py={val} ts={ts[key]}")
+            print(f"[{label} goal] {key}: py={val} ts={ts[key]}")
 
-    n = len(py_rows) + len(ts["housing"]) + 4
+    return failures, len(py_rows) + len(ts["housing"]) + 4
+
+
+# 信貸與房貸利率小到年金公式會除以 0（1e-14%）：兩邊都要照 0% 算、而且一樣（曾經 Python ZeroDivisionError、網站算出 Infinity）
+TINY_RATE_ORDER = copy.deepcopy(ORDER)
+TINY_RATE_ORDER["params"]["leverageRate"] = 1e-14
+TINY_RATE_ORDER["params"]["leverageRecurYears"] = 0
+TINY_RATE_ORDER["housingParams"]["loanRate"] = 1e-14
+
+
+def main() -> int:
+    failures = 0
+    n = 0
+    for order, label in ((ORDER, "sample"), (TINY_RATE_ORDER, "tiny rate")):
+        f, count = compare(order, label)
+        failures += f
+        n += count
     print(f"比對 {n} 組數字，{'全部一致' if failures == 0 else f'{failures} 處不一致'}")
     return 1 if failures else 0
 

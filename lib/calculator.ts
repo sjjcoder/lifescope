@@ -10,6 +10,21 @@ export interface CustomEvent {
   isInsurable?: boolean;
 }
 
+/**
+ * 這個事件在第 year 年有沒有發生（calculateProjection 與圖表的「用表格看」共用同一個規則）：
+ * 1. 單次事件：year === 當年
+ * 2. 收入中斷型事件：年份落在 [year, year + duration - 1] 之間
+ */
+export function isEventActiveInYear(e: Pick<CustomEvent, "year" | "type" | "duration">, year: number): boolean {
+  if (!e.type || e.type === "one-time") {
+    return e.year === year;
+  } else if (e.type === "interruption") {
+    const duration = e.duration || 1;
+    return year >= e.year && year < e.year + duration;
+  }
+  return false;
+}
+
 export interface BasicParams {
   currentAssets: number;      // 現有資產 (TWD)
   monthlyIncome: number;      // 月收入
@@ -86,21 +101,59 @@ function getFamilyMultiplier(year: number, lifeStages?: LifeStage[]): number {
  * 「年化報酬率」轉每月複利利率（有效利率）：(1+r)^(1/12)-1。
  * 這樣每月複利 12 次後剛好等於使用者輸入的年化數字，也與蒙地卡羅引擎的年頻率一致。
  * ⚠️ 貸款/房貸不要用這個：台灣銀行牌告的是名目年利率，月利率就是 年利率/12。
+ *
+ * 規則：年化 -100% 以下一律當成 -100%（投資最多賠光本金），回傳 -1。
+ * 1 + r 是負數時開 12 次方根沒有意義，不夾限會得到 NaN，整條資產曲線跟著變 NaN。
+ * 蒙地卡羅的年報酬最低就是 -100%（崩盤幅度上限 100%），所以這條規則不會改變它的結果。
  */
 export function annualToMonthlyRate(annualPct: number): number {
+  if (annualPct <= -100) return -1;
   return Math.pow(1 + annualPct / 100, 1 / 12) - 1;
 }
 
-// 格式化金額為台幣格式
+/** 一串數字（整數部分）每三位加一個逗號 */
+function groupDigits(digits: string): string {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/**
+ * 千分位（不依賴瀏覽器語系設定，Node 測試與瀏覽器輸出一致）。
+ * 整數部分用 BigInt 轉成字串：String(1e21) 是 "1e+21"，以前插完逗號會變成「1e+21 兆元」「9.999,999…e+24 億」。
+ * BigInt(NaN／Infinity) 會丟錯，所以不是有限數時照舊用 String（NaN、Infinity 原樣顯示）。
+ * 放在這裡（最底層的模組）而不是 mcSummary.ts：formatTWD 也要用，mcSummary.ts 又匯入這個檔，放那邊會互相匯入。
+ */
+export function groupThousands(n: number): string {
+  const sign = n < 0 ? "-" : "";
+  const abs = Math.abs(n);
+  const digits = Number.isFinite(abs) ? BigInt(Math.trunc(abs)).toString() : String(abs);
+  return sign + groupDigits(digits);
+}
+
+/**
+ * value（≥ 0）四捨五入到 decimals 位小數，整數部分加千分位。
+ * toFixed 在 10^21 以上會回傳科學記號（"3.884527967770364e+22"）；這麼大的 double 本來就是整數，改用 BigInt 寫出整數。
+ */
+function fixedWithGrouping(value: number, decimals: number): string {
+  const text = value.toFixed(decimals);
+  if (/e/i.test(text)) return `${groupThousands(value)}${decimals > 0 ? `.${"0".repeat(decimals)}` : ""}`;
+  const [whole, fraction] = text.split(".");
+  return fraction === undefined ? groupDigits(whole) : `${groupDigits(whole)}.${fraction}`;
+}
+
+/**
+ * 格式化金額為台幣格式（統計卡、圖表摘要、1,000 種未來試算的結果）：
+ * 1 億以上「2.13 億」，1 萬以上「2,134.8 萬」，其他「5,000」。整數部分加千分位，不是有限數時是「—」。
+ * 曾經的問題：用 toFixed 與 toLocaleString。數字框沒有分欄位的上限時，投資報酬率打 200% 會讓淨資產到 3.9e30 元，
+ * 統計卡與圖表摘要寫「3.884527967770364e+22 億」；1 兆以上也沒有千分位（「63744667458733.54 億」）。
+ */
 export function formatTWD(amount: number): string {
-  if (Math.abs(amount) < 0.5) return "0"; // 避免 Math.round(-0.4) 顯示成 "-0"
-  if (Math.abs(amount) >= 1e8) {
-    return `${(amount / 1e8).toFixed(2)} 億`;
-  }
-  if (Math.abs(amount) >= 1e4) {
-    return `${(amount / 1e4).toFixed(1)} 萬`;
-  }
-  return Math.round(amount).toLocaleString('zh-TW');
+  if (!Number.isFinite(amount)) return "—";
+  const abs = Math.abs(amount);
+  if (abs < 0.5) return "0"; // 避免 Math.round(-0.4) 顯示成 "-0"
+  const sign = amount < 0 ? "-" : "";
+  if (abs >= 1e8) return `${sign}${fixedWithGrouping(abs / 1e8, 2)} 億`;
+  if (abs >= 1e4) return `${sign}${fixedWithGrouping(abs / 1e4, 1)} 萬`;
+  return `${sign}${groupThousands(Math.round(abs))}`;
 }
 
 // 格式化完整數字（帶千分位）
@@ -109,15 +162,26 @@ export function formatNumber(num: number): string {
 }
 
 /**
+ * 月利率低於這個數字時，本息攤還改用 0% 的算法（本金 ÷ 月數）。
+ * 曾經的問題：信貸利率的下限改成 0% 以後，手改過的劇本或參數檔可以帶進 1e-14% 這種極小的正利率。
+ * 1 + 月利率在浮點數裡等於 1，(1 + r)^n − 1 是 0，年金公式除以 0 變成 Infinity（Python 版直接 ZeroDivisionError）；
+ * 再大一點（例如月利率 1e-15）分母不是 0，但 1 + r 已經被捨入，算出來差一成。
+ * 月利率 1e-9 時，年金公式的捨入誤差與「當成 0%」的誤差都在一千萬分之一左右，所以從這裡切換。
+ * 換成年利率約 0.0000012%，輸入框（每格 0.1%）打不出來，只有手改過的資料會遇到。
+ * lib/montecarlo.ts 與 backend/report/engine.py 用同一個數字（tests 比對三邊）。
+ */
+export const MIN_AMORTIZING_MONTHLY_RATE = 1e-9;
+
+/**
  * 試算信貸/房貸每月本息攤還金額
- * 採用等額本息攤還法
+ * 採用等額本息攤還法；利率 0%（或小到算不出正常結果，見 MIN_AMORTIZING_MONTHLY_RATE）時只還本金
  */
 export function calculateMonthlyLoanPayment(principal: number, annualRate: number, years: number): number {
   if (principal <= 0 || years <= 0) return 0;
-  if (annualRate <= 0) return principal / (years * 12);
-  
   const monthlyRate = annualRate / 100 / 12;
   const totalMonths = years * 12;
+  if (!(monthlyRate >= MIN_AMORTIZING_MONTHLY_RATE)) return principal / totalMonths;
+
   // P * r * (1+r)^n / ((1+r)^n - 1)
   const power = Math.pow(1 + monthlyRate, totalMonths);
   return principal * monthlyRate * power / (power - 1);
@@ -211,18 +275,7 @@ export function calculateProjection(params: BasicParams): YearlyData[] {
     // 計算當年發生的事件
     let eventTotal = 0;
     if (isEventsEnabled) {
-      // 篩選出在當年發生的所有事件：
-      // 1. 單次事件：year === 當年
-      // 2. 收入中斷型事件：年份落在 [year, year + duration - 1] 之間
-      const activeEvents = customEvents.filter(e => {
-        if (!e.type || e.type === "one-time") {
-          return e.year === year;
-        } else if (e.type === "interruption") {
-          const duration = e.duration || 1;
-          return year >= e.year && year < e.year + duration;
-        }
-        return false;
-      });
+      const activeEvents = customEvents.filter(e => isEventActiveInYear(e, year));
 
       for (const ev of activeEvents) {
         let impact = ev.amount;
@@ -266,7 +319,7 @@ export function calculateMonthlyMortgage(principal: number, annualRate: number, 
   if (principal <= 0 || years <= 0) return 0;
   const r = annualRate / 100 / 12;
   const n = years * 12;
-  if (r === 0) return principal / n;
+  if (!(r >= MIN_AMORTIZING_MONTHLY_RATE)) return principal / n; // 0% 或小到年金公式會除以 0（見 MIN_AMORTIZING_MONTHLY_RATE）
   return principal * (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
 }
 
@@ -277,10 +330,22 @@ function remainingLoanBalance(principal: number, annualRate: number, totalYears:
   const r = annualRate / 100 / 12;
   const n = totalYears * 12;
   const p = yearsPaid * 12;
-  if (r === 0) return principal * (1 - p / n);
+  if (!(r >= MIN_AMORTIZING_MONTHLY_RATE)) return principal * (1 - p / n); // 0% 或小到年金公式會除以 0
   const factor1 = Math.pow(1 + r, n);
   const factor2 = Math.pow(1 + r, p);
   return principal * (factor1 - factor2) / (factor1 - 1);
+}
+
+/**
+ * 試算實際採用的房貸寬限期（整數年）：介於 0 到「貸款年限 − 1」之間。
+ * 寬限期只付利息、不還本金，至少要留 1 年攤還；不然寬限期一結束貸款就到期，
+ * 整筆本金會從試算裡憑空消失（買房淨資產多出一整筆房貸）。
+ * HousingTab 與試算結果的「每月房貸」也用這個數字，畫面和計算才會一致。
+ */
+export function effectiveGraceYears(loanYears: number, graceYears = 0): number {
+  const limit = loanYears - 1;
+  if (!(graceYears > 0) || !(limit > 0)) return 0; // 也擋掉 NaN
+  return Math.floor(Math.min(graceYears, limit));
 }
 
 /**
@@ -299,12 +364,12 @@ export function calculateHousingCompare(params: HousingParams): HousingCompareDa
     maintenanceRate,
     houseAppreciationRate,
     yearsToCompare,
-    graceYears = 0,
   } = params;
+  const graceYears = effectiveGraceYears(loanYears, params.graceYears);
 
   const downPayment = housePrice * (downPaymentPercent / 100);
   const loanAmount = housePrice - downPayment;
-  
+
   // 計算寬限期後的賸餘還款年限與每月還款額 (賸餘年限等額本息攤還)
   const remainingYearsAfterGrace = Math.max(1, loanYears - graceYears);
   const monthlyMortgageAfterGrace = calculateMonthlyMortgage(loanAmount, loanRate, remainingYearsAfterGrace);
@@ -394,6 +459,7 @@ export function calculateHousingCompare(params: HousingParams): HousingCompareDa
 /**
  * 計算達成財務自由所需年數
  * 財務自由 = 資產 × 4% 被動收入 >= 年支出
+ * 回傳 0 代表「現在就已經達成」（第 0 年、也就是今天的淨資產就夠）；100 年內都達不到回傳 null。
  */
 export function calculateFIREAge(params: BasicParams, lifeStages: LifeStage[] = []): number | null {
   const { monthlyExpense, inflationRate } = params;
@@ -402,7 +468,7 @@ export function calculateFIREAge(params: BasicParams, lifeStages: LifeStage[] = 
   // 直接重用主投影（含槓桿、摩擦、保費、人生事件），確保「幾年後財務自由」與旁邊的資產曲線是同一套模型
   const path = calculateProjection({ ...params, investmentYears: 100 });
   for (const point of path) {
-    if (point.year === 0) continue;
+    // 從第 0 年（今天）開始檢查：已經達成的人要看到「現在就可以」，而不是「1 年後」
     // 4% 法則：年被動收入 = 淨資產 × 4%，考慮通膨 × 家庭規模乘數
     const familyMult = getFamilyMultiplier(point.year, lifeStages);
     const adjustedExpense = yearlyExpense * familyMult * Math.pow(1 + inflationRate / 100, point.year);

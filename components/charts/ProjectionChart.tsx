@@ -1,20 +1,27 @@
 "use client";
 
 import { useMemo } from "react";
-import {
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-  Area,
-  ComposedChart,
-  Line,
-  ReferenceDot,
-  Label,
-} from "recharts";
-import { YearlyData, formatTWD } from "@/lib/calculator";
+import type { CustomEvent, YearlyData } from "@/lib/calculator";
+import { buildProjectionModel, type ProjectionModel } from "@/lib/chartData";
+import { projectionDatasets } from "@/lib/chartDatasets";
+import ChartCanvas, { type LegendItem } from "./ChartCanvas";
+import ChartOrTable from "./ChartOrTable";
+
+// 線的畫法（哪條線在上面、什麼時候畫成虛線）在 lib/chartDatasets.ts 的 projectionDatasets，tests/charts.test.ts 測得到。
+
+// 頁面在沒有開人生事件時每次都傳一個新的 []；換成同一個空陣列，model 才不會每次 render 都重算、圖也不會白白重畫
+const NO_EVENTS: CustomEvent[] = [];
+
+function projectionLegend(model: ProjectionModel): LegendItem[] {
+  const items: LegendItem[] = [];
+  if (model.hasLoan) items.push({ label: "投資帳戶總市值", line: "secondary", style: "solid" });
+  items.push(
+    { label: "換算成今天的購買力", line: "amber", style: model.hasLoan ? "dashed" : "solid" },
+    { label: "投入本金", line: "invested", style: "solid" },
+    { label: "帳面淨資產", line: "primary", style: "solid" },
+  );
+  return items;
+}
 
 export default function ProjectionChart({
   data,
@@ -22,146 +29,27 @@ export default function ProjectionChart({
   onEventClick,
 }: {
   data: YearlyData[];
-  events?: { year: number; name: string; amount: number }[];
+  events?: CustomEvent[];
   onEventClick?: (year: number, index: number) => void;
 }) {
-  const formattedData = useMemo(() => {
-    return data.map((d) => ({
-      ...d,
-      displayAssets: Math.round(d.assets / 10000), // 轉成萬
-      displayRealAssets: Math.round(d.realAssets / 10000), // 轉成萬
-      displayInvested: Math.round(d.invested / 10000), // 轉成萬
-      displayPortfolio: d.portfolioValue ? Math.round(d.portfolioValue / 10000) : Math.round(d.assets / 10000),
-      displayLoan: d.loanBalance ? Math.round(d.loanBalance / 10000) : 0,
-      eventImpact: d.eventImpact || 0,
-    }));
-  }, [data]);
+  // 圖上的線、提示框、「用表格看」都從這一個 model 來（lib/chartData.ts）
+  const eventList = events.length === 0 ? NO_EVENTS : events;
+  const model = useMemo(() => buildProjectionModel(data, eventList), [data, eventList]);
+  const legend = useMemo(() => (model ? projectionLegend(model) : []), [model]);
 
-  if (!data || data.length === 0) return null;
-
-  const last = data[data.length - 1];
-  const summary = `資產成長曲線：第 ${last.year} 年名目總資產 ${formatTWD(last.assets)}，真實淨資產 ${formatTWD(last.realAssets)}，累計投入本金 ${formatTWD(last.invested)}`;
+  if (!model) return null;
 
   return (
-    <div className="h-[300px] w-full" role="img" aria-label={summary}>
-      <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart
-          data={formattedData}
-          margin={{ top: 10, right: 10, left: 20, bottom: 20 }}
-        >
-          <defs>
-            <linearGradient id="colorAssets" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="var(--accent-primary)" stopOpacity={0.3} />
-              <stop offset="95%" stopColor="var(--accent-primary)" stopOpacity={0} />
-            </linearGradient>
-            <linearGradient id="colorInvested" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="var(--text-muted)" stopOpacity={0.2} />
-              <stop offset="95%" stopColor="var(--text-muted)" stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} />
-          <XAxis
-            dataKey="year"
-            axisLine={false}
-            tickLine={false}
-            tickFormatter={(val: number) => `第 ${val} 年`}
-            dy={10}
-            minTickGap={30}
-          />
-          <YAxis
-            width={75}
-            axisLine={false}
-            tickLine={false}
-            tickFormatter={(val: number) => `${val} 萬`}
-            dx={-10}
-          />
-          <Tooltip
-            contentStyle={{
-              backgroundColor: "rgba(26, 35, 50, 0.9)",
-              backdropFilter: "blur(8px)",
-              border: "1px solid var(--border-subtle)",
-              borderRadius: "12px",
-              boxShadow: "var(--shadow-card)",
-              color: "var(--text-primary)",
-            }}
-            itemStyle={{ color: "var(--text-primary)" }}
-            labelFormatter={(label) => {
-              const yearEvents = events.filter(e => e.year === label);
-              if (yearEvents.length > 0) {
-                const eventText = yearEvents.map(e => `${e.name} (${e.amount >= 0 ? '+' : ''}${formatTWD(e.amount)})`).join(", ");
-                return `第 ${label} 年 — 🌟 ${eventText}`;
-              }
-              return `第 ${label} 年`;
-            }}
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            formatter={(value: any, name: any) => {
-              if (name === "displayPortfolio") return [formatTWD(Number(value) * 10000), "投資帳戶總市值 (含借款)"];
-              if (name === "displayRealAssets") return [formatTWD(Number(value) * 10000), "真實淨資產 (扣除借款/通膨)"];
-              if (name === "displayInvested") return [formatTWD(Number(value) * 10000), "累計投入本金"];
-              if (name === "displayLoan") return [formatTWD(Number(value) * 10000), "尚未還清貸款"];
-              if (name === "eventImpact") return [formatTWD(Number(value)), "🌟 該年事件影響"];
-              return [value, name];
-            }}
-          />
-          <Legend verticalAlign="bottom" height={36} />
-          {formattedData.some((d) => d.displayLoan > 0) && (
-            <Line
-              type="monotone"
-              dataKey="displayPortfolio"
-              name="投資帳戶總市值"
-              stroke="#3b82f6"
-              strokeWidth={3}
-              dot={false}
-            />
-          )}
-          <Line
-            type="monotone"
-            dataKey="displayRealAssets"
-            name="真實淨資產"
-            stroke="#f59e0b"
-            strokeWidth={3}
-            strokeDasharray={formattedData.some((d) => d.displayLoan > 0) ? "5 5" : undefined}
-            dot={false}
-          />
-          <Area
-            type="monotone"
-            dataKey="displayInvested"
-            name="投入本金"
-            stroke="var(--text-muted)"
-            strokeWidth={2}
-            fillOpacity={1}
-            fill="url(#colorInvested)"
-          />
-          <Area
-            type="monotone"
-            dataKey="displayAssets"
-            name="名目總資產"
-            stroke="var(--accent-primary)"
-            strokeWidth={3}
-            fillOpacity={1}
-            fill="url(#colorAssets)"
-          />
-          {events.map((ev, i) => {
-            const dataPoint = formattedData.find((d) => d.year === ev.year);
-            if (!dataPoint) return null;
-            return (
-              <ReferenceDot
-                key={i}
-                x={ev.year}
-                y={dataPoint.displayRealAssets}
-                r={6}
-                fill="var(--bg-primary)"
-                stroke="var(--accent-primary)"
-                strokeWidth={2}
-                style={{ cursor: "pointer" }}
-                onClick={() => onEventClick?.(ev.year, i)}
-              >
-                <Label value={`🌟 ${ev.name}`} position="top" fill="var(--text-primary)" fontSize={12} offset={10} />
-              </ReferenceDot>
-            );
-          })}
-        </ComposedChart>
-      </ResponsiveContainer>
-    </div>
+    <ChartOrTable table={model.table}>
+      <ChartCanvas
+        model={model}
+        datasets={projectionDatasets}
+        legend={legend}
+        heightClass="h-[340px]"
+        markers={model.markers}
+        onMarkerClick={(marker) => onEventClick?.(marker.year, marker.index)}
+        extraHint={model.markers.length > 0 ? "點一下圖上的 🌟，會跳到那個事件的設定。" : undefined}
+      />
+    </ChartOrTable>
   );
 }

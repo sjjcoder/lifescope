@@ -8,8 +8,12 @@ import {
   calculateRequiredYears,
   projectGoalFutureValue,
 } from "@/lib/calculator";
-import GoalComparisonChart, { GoalTrajectoryPoint } from "@/components/charts/GoalComparisonChart";
+import GoalComparisonChart from "@/components/charts/GoalComparisonChart";
+import type { GoalTrajectoryPoint } from "@/lib/chartData";
 import { SectionHeader, SliderInput, InfoBox, formatNumber } from "./SimulatorInputs";
+import { SHARED_SETTINGS_LABEL, TAB_LABELS } from "@/lib/labels";
+import { GOAL_FIELD_RANGES } from "@/lib/defaults";
+import { MAX_MONEY_INPUT } from "@/lib/money";
 
 const TARGET_ASSET_PRESETS = [
   { label: "2000萬", value: 20000000 },
@@ -34,15 +38,16 @@ function PresetChips<T extends number>({
   onSelect: (v: T) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-1.5 mt-2 mb-1">
+    <div className="flex flex-wrap gap-2 mt-2 mb-1">
       {presets.map((p) => {
         const isSelected = activeValue === p.value;
         return (
           <button
             key={p.label}
             type="button"
+            aria-pressed={isSelected}
             onClick={() => onSelect(p.value)}
-            className={`px-2.5 py-1 text-[11px] rounded-full border transition-all cursor-pointer active:scale-95 ${isSelected ? "" : "chip-button"}`}
+            className={`chip-size rounded-full border transition-all cursor-pointer active:scale-95 ${isSelected ? "" : "chip-button"}`}
             style={
               isSelected
                 ? {
@@ -93,9 +98,10 @@ export function GoalPlannerInputs({
         onChange={(v) => updateBasic("monthlyInvestment", v)}
         min={0}
         max={1000000}
+        hardMax={MAX_MONEY_INPUT}
         step={5000}
         unit="元"
-        hint="與「複利試算」「蒙地卡羅壓測」共用同一份設定，調整這裡其他頁籤也會一起變動。"
+        hint={`和「${TAB_LABELS.basic}」「${TAB_LABELS.mc}」共用。這裡改了，其他分頁也會跟著改。`}
       />
 
       <div className="mt-6">
@@ -106,6 +112,7 @@ export function GoalPlannerInputs({
           onChange={setTargetAssets}
           min={1000000}
           max={200000000}
+          hardMax={MAX_MONEY_INPUT}
           step={1000000}
           unit="元"
         />
@@ -120,14 +127,15 @@ export function GoalPlannerInputs({
           onChange={setTargetYears}
           min={1}
           max={50}
+          hardMax={GOAL_FIELD_RANGES.targetYears.max}
           step={1}
           unit="年"
         />
       </div>
       <PresetChips presets={TARGET_YEARS_PRESETS} activeValue={targetYears} onSelect={setTargetYears} />
 
-      <p className="text-[11px] mt-4 opacity-60 leading-relaxed" style={{ color: "var(--text-muted)" }}>
-        💡 現有資產、年化報酬率與年調薪幅度沿用上方「全局基礎參數」；此分頁不計入槓桿、保費與人生事件。
+      <p className="text-sm mt-4 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+        💡 現有資產、年化報酬率和年調薪幅度，用的是上方「{SHARED_SETTINGS_LABEL}」。這一頁不算借貸、保費和人生大事。
       </p>
     </>
   );
@@ -185,47 +193,47 @@ export function GoalPlannerResults({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <InfoBox colorHex="#10b981" dashed className="flex flex-col justify-between !mb-0">
           <div>
-            <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>第一年每月最低應投資金額</p>
-            <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>(假設年化報酬率 {currentReturn}%{growthNote})</p>
+            <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>第一年每月至少要投資</p>
+            <p className="text-xs" style={{ color: "var(--text-secondary)" }}>（假設年化報酬率 {currentReturn}%{growthNote}）</p>
           </div>
-          <p className="text-xl font-bold mt-2 text-emerald-500">
-            {requiredMonthly > 0 ? `${formatNumber(requiredMonthly)} 元` : "0 元 (現有資產已足夠)"}
+          <p className="text-xl font-bold mt-2" style={{ color: "var(--text-success)" }}>
+            {requiredMonthly > 0 ? `${formatNumber(requiredMonthly)} 元` : "0 元（現有資產已經夠了）"}
           </p>
-          <p className="text-[10px] mt-1 opacity-60" style={{ color: "var(--text-muted)" }}>
-            當前月投資：{formatNumber(currentInvestment)} 元
+          <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
+            你現在每月投資：{formatNumber(currentInvestment)} 元
           </p>
         </InfoBox>
 
         <InfoBox colorHex="#3b82f6" dashed className="flex flex-col justify-between !mb-0">
           <div>
-            <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>需要達成的年化報酬率</p>
-            <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>(假設每月投入 {formatNumber(currentInvestment)} 元{growthNote})</p>
+            <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>需要的年化報酬率</p>
+            <p className="text-xs" style={{ color: "var(--text-secondary)" }}>（假設每月投入 {formatNumber(currentInvestment)} 元{growthNote}）</p>
           </div>
-          <p className="text-xl font-bold mt-2 text-blue-500">
-            {requiredReturn !== null ? `${requiredReturn}%` : "超過 100% (目標過高需調整)"}
+          <p className="text-xl font-bold mt-2" style={{ color: "var(--text-info)" }}>
+            {requiredReturn !== null ? `${requiredReturn}%` : "超過 100%（目標可能太高）"}
           </p>
-          <p className="text-[10px] mt-1 opacity-60" style={{ color: "var(--text-muted)" }}>
-            當前預期報酬率：{currentReturn}%
+          <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>
+            你現在設定的報酬率：{currentReturn}%
           </p>
         </InfoBox>
 
         <InfoBox colorHex="#f59e0b" dashed className="flex flex-col justify-between !mb-0">
           <div>
-            <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>維持現況需要幾年達成</p>
-            <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>(月投資 {formatNumber(currentInvestment)} 元、報酬率 {currentReturn}%{growthNote})</p>
+            <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>照現在的步調，要幾年</p>
+            <p className="text-xs" style={{ color: "var(--text-secondary)" }}>（月投資 {formatNumber(currentInvestment)} 元、報酬率 {currentReturn}%{growthNote}）</p>
           </div>
-          <p className="text-xl font-bold mt-2 text-amber-500">
-            {requiredYears !== null ? `${requiredYears} 年` : "超過 100 年 (目標過高需調整)"}
+          <p className="text-xl font-bold mt-2" style={{ color: "var(--text-warning)" }}>
+            {requiredYears !== null ? `${requiredYears} 年` : "超過 100 年（目標可能太高）"}
           </p>
-          <p className="text-[10px] mt-1 opacity-60" style={{ color: "var(--text-muted)" }}>
-            目標年限 {targetYears} 年
-            {yearsGap !== null && (yearsGap <= 0 ? `，可提早 ${Math.abs(yearsGap)} 年達成 ✅` : `，會晚 ${yearsGap} 年 ⚠️`)}
+          <p className="text-sm mt-1" style={{ color: "var(--text-primary)" }}>
+            目標是 {targetYears} 年
+            {yearsGap !== null && (yearsGap <= 0 ? `，可以提早 ${Math.abs(yearsGap)} 年 ✅` : `，會晚 ${yearsGap} 年 ⚠️`)}
           </p>
         </InfoBox>
       </div>
 
       <div className="glass-card p-5">
-        <h3 className="font-semibold text-base mb-4" style={{ color: "var(--text-secondary)" }}>目前步調 vs 達成目標所需步調</h3>
+        <h3 className="font-semibold text-base mb-4" style={{ color: "var(--text-primary)" }}>照目前步調，和要達成目標的步調比一比</h3>
         <GoalComparisonChart data={trajectory} targetAssets={targetAssets} />
       </div>
     </>

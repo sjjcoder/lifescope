@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { SITE } from "@/lib/site";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 // Inter 由 next/font 在建置時下載並自託管，訪客瀏覽器不再連到 fonts.googleapis.com
 // （避免把使用者 IP 送給第三方，也讓 CSP 的 style-src / font-src 只需允許 'self'）。
@@ -84,10 +85,17 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
+    // suppressHydrationWarning：<head> 的 script 會在 React 接手前替 <html> 加上 data-theme，
+    // 這是刻意的差異（Next.js 文件 Preventing flash before hydration → Themes）。只影響 <html> 這一層。
     <html
       lang="zh-TW"
       className={`${inter.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
+      <head>
+        {/* 使用者選過「淺色」或「深色」時，畫面出現前就套用，不會先閃一下另一套顏色。CSP 的 script-src 已允許 inline。 */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="min-h-full flex flex-col">
         <script
           type="application/ld+json"
